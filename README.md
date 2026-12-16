@@ -1,5 +1,9 @@
 # Repo2Launch
 
+## 在线试用 · Live demo
+
+[repo2launch.dev](https://repo2launch.dev/)
+
 从公开 GitHub 仓库生成可编辑的多渠道发布稿、1200 × 630 分享封面和交互式代码地图。浏览器端纯静态运行，无需构建或登录。
 
 Turn a public GitHub repository into editable launch posts, a 1200 × 630 share cover, and an interactive code map. Buildless static HTML, CSS, and ES Modules.

@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run offline unit and regression suites
+        run: npm test
+      - name: Install integration harness dependencies
+        run: npm install --no-save --package-lock=false jsdom@24 @napi-rs/canvas@1.2.1
+      - name: Run JSDOM + Canvas studio integration test
+        run: npm run test:studio

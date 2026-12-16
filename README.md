@@ -1,43 +1,46 @@
 # Repo2Launch
 
-Turn a public GitHub repository into editable launch posts, a 1200 × 630 cover and an interactive code map. No account or API key required.
+从公开 GitHub 仓库生成可编辑的多渠道发布稿、1200 × 630 分享封面和交互式代码地图。浏览器端纯静态运行，无需构建或登录。
 
-[Try Repo2Launch](https://repo2launch-studio.yu-xun-5447.chatgpt.site/)
+Turn a public GitHub repository into editable launch posts, a 1200 × 630 share cover, and an interactive code map. Buildless static HTML, CSS, and ES Modules.
 
-Paste a public repository URL or choose one of six saved examples. Edit the headline and body, check the source excerpts, then copy a post or download a ZIP with your selected drafts and cover. Nothing is posted automatically.
+## 快速运行 · Run locally
 
-English supports X, Reddit and Product Hunt. Chinese adds 掘金, 微信公众号 and 即刻. Settings control language, voice, length and reduced motion. Detailed posts expand only when the evidence supports them. X and 即刻 stay short.
+直接将 `dist/` 作为静态站点根目录托管即可（例如使用 Python 或任意静态服务器）：
 
-## Run locally
+~~~sh
+python -m http.server 8080 --bind 127.0.0.1 --directory dist
+~~~
 
-The app is static HTML, CSS and JavaScript. No install or build is required. From the repository root, use Python 3 to serve the files.
+浏览器打开 <http://127.0.0.1:8080/>。也支持通过 `?repo=owner/name` 参数直达指定仓库。
 
-```sh
-python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
-```
+## 主要功能 · Features
 
-Open <http://127.0.0.1:8080/>. For hosting, serve the contents of `dist/` over HTTPS.
+- **多渠道草稿编辑**：中文支持掘金、微信公众号、即刻、X、Reddit、Product Hunt；英文支持 X、Reddit、Product Hunt。各语言、渠道、切入点、口吻与篇幅的手改草稿独立保存，并支持「恢复初稿」。
+- **链接容错与深链**：支持粘贴完整仓库链接、省略 `https://` 的地址、`owner/repo` 简写，或带 `/tree/...`、`/blob/...` 的子路径链接；支持 `?repo=owner/repo` 参数直接打开。
+- **X 串帖与快捷发布**：支持首帖 + 说明帖双帖估算、逐条复制、合并为 X 长帖，以及一键打开 X / Reddit 预填发帖页（不自动代发）。
+- **仓库元数据与跨语种回退**：导入时结合仓库公开元数据（`description`、`topics`、`language`、`license`、`archived`）、README 概览段落与近 180 天正式 Release；英文仓库在中文模式下自动引用原文简介生成可编辑初稿，不再留空。
+- **防丢稿保护**：当前草稿与编辑记录保存在本标签页 `sessionStorage` 中（刷新不丢失），存在未导出修改时关闭或刷新标签页会触发确认提示。
+- **可选防限流令牌**：偏好设置中可填入仅保存在当前标签页的 GitHub 访问令牌，解除匿名每小时 60 次请求限制。
+- **1200 × 630 封面与 ZIP 打包**：内置折页、信号、演示、手绘四种风格与配色切换，支持单独导出 PNG 或连同各渠道文稿与「发布护照」一起打包为 ZIP。
 
-## Tests
+## 回归测试 · Tests
 
-Run the offline checks with Node.js 22.7+ or 24.
+使用 Node.js 22.7+ 或 24 运行离线测试套件（零外部依赖）：
 
-```sh
-node tests/smoke.mjs
-```
+~~~sh
+npm test
+~~~
 
-The optional regression scripts use public GitHub REST snapshots. Store `<repo>-contents.json`, `<repo>-readme.json` and a list of `owner/repo` names in a separate fixture directory. Pass the directory and list filename to `node tests/brief.mjs`. The integration harness in `tests/studio.mjs` also needs jsdom 24, @napi-rs/canvas, curl and a network connection for directory requests. No test fixtures or credentials are required to run the website.
+安装 `jsdom@24` 与 `@napi-rs/canvas@1.2.1` 后可运行完整表单、双语编辑、封面渲染与 ZIP 集成测试：
 
-## Scope and privacy
+~~~sh
+npm install --no-save --package-lock=false jsdom@24 @napi-rs/canvas@1.2.1
+npm run test:studio
+~~~
 
-- The browser reads up to 64 KiB of the public README and up to 1,000 root entries from GitHub. Opening a folder requests its public contents on demand. Anonymous requests may be rate-limited.
-- Local editorial rules use matching passages to suggest claims and draft examples. No hosted language model is involved. Review before posting. The code map infers groups from names and does not establish runtime dependencies.
-- Repository code is never executed. Preferences are saved in browser storage. Draft edits stay in memory until a reload or a new project replaces them.
+## 范围与隐私 · Scope & Privacy
 
-## Included materials
-
-The coastline artwork can be regenerated with `design/shore.cjs` and @napi-rs/canvas. The exported artwork is included. The font licenses for DM Sans, Fraunces and IBM Plex Mono are in `dist/fonts/`. The fflate license is in `dist/vendor/`.
-
-Saved examples include short public README excerpts and directory names from [Prettier](https://github.com/prettier/prettier), [Express](https://github.com/expressjs/express), [Whisper](https://github.com/openai/whisper), [ripgrep](https://github.com/BurntSushi/ripgrep), [Excalidraw](https://github.com/excalidraw/excalidraw) and [llama.cpp](https://github.com/ggml-org/llama.cpp). Their respective authors retain their rights.
-
-No additional license is granted for the project by this snapshot.
+- 仅在导入公开仓库与按需展开目录时访问 `api.github.com`，不执行仓库代码，不代发社交帖子。
+- 本机 `localStorage` 仅保存界面语言、篇幅、口吻与动效偏好；当前草稿与可选 GitHub 令牌仅保存在当前标签页 `sessionStorage`，关闭标签页即清除。
+- 字体许可证位于 `dist/fonts/`，`fflate` 许可证位于 `dist/vendor/`，项目代码采用 [MIT License](LICENSE)。

@@ -1,11 +1,11 @@
 {
   "name": "repo2launch",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "description": "Turn a public GitHub repository into editable launch posts, a 1200x630 cover and an interactive code map.",
   "scripts": {
-    "test": "node tests/smoke.mjs && node tests/moved.mjs && node tests/components.mjs && node tests/channels.mjs && node tests/x-copy.mjs && node tests/thread.mjs && node tests/clarity.mjs && node tests/releases.mjs && node tests/generalization.mjs",
+    "test": "node tests/smoke.mjs && node tests/moved.mjs && node tests/components.mjs && node tests/channels.mjs && node tests/x-copy.mjs && node tests/thread.mjs && node tests/clarity.mjs && node tests/releases.mjs && node tests/generalization.mjs && node tests/directory.mjs",
     "test:studio": "node tests/studio.mjs --offline"
   },
   "engines": {

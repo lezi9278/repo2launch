@@ -240,4 +240,19 @@ const kongLike=analyze('Kong/kong',['kong'],[
 assert.notEqual(kongLike.category,'language models')
 assert.doesNotMatch(firstPost(studioCopy(kongLike,1,0,0)),/🦍|使用语言模型/)
 
+// Triple-backtick option names must not hide the following features or limits.
+for(const [zh,intro,option,feature,limit] of [
+ [false,'Ranger organizes mountain observations into reports.','```color``` – Only when exporting.','Groups reports by mountain range.','Only supports local observations.'],
+ [true,'潮汐助手可以把观测站的潮汐记录整理成按日期排列的日历。','```zone``` - 只有选中城市时才生效。','自动按观测点整理每日的涨潮时间。','仅支持本地保存的观测记录文件。']
+]){
+ const raw=[intro,'','## Options',option,'','```text',option,'## Limitations','- This is sample text inside a fenced block.','```',
+  '',zh?'## 主要功能':'## Features','- '+feature,'',zh?'## 限制':'## Limitations','- '+limit].join('\n')
+ const m=analyze(zh?'coast/tide':'coast/ranger',[],raw,zh)
+ assert.deepEqual(m.profile.features,[feature])
+ assert.equal(m.requirement,limit)
+ const post=studioCopy(m,1,zh?3:1,0,'detail').body
+ assert(post.includes(feature)&&post.includes(limit))
+ assert(!post.includes('sample text'))
+}
+
 console.log('Generalization checks: negation, section filtering, metadata, generic slugs, accuracy, blind cross-domain and anti-cliché rules passed.')

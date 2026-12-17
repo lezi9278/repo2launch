@@ -83,13 +83,14 @@ async function png(){
 const btn=(s,n=0)=>all(s)[n].click()
 const change=(s,v,type='input')=>{q(s).value=v;q(s).dispatchEvent(new w.Event(type))}
 const click=s=>btn(s)
-const prepare=(lang,voice=1,out='auto')=>{
+const prepare=(lang,out='auto')=>{
  click('#settings');assert(q('#prefs').open)
  change('#language',lang,'change');change('#output',out,'change')
- btn('#voices button',voice);click('#confirm')
+ assert.equal(q('#voices'),null)
+ click('#confirm')
  assert(!q('#prefs').open)
  assert.equal(q('html').lang,lang==='zh'?'zh-CN':'en')
- assert.equal(JSON.parse(localStorage.getItem('repo2launch.prefs.v4')).tone,voice)
+ assert.equal(JSON.parse(localStorage.getItem('repo2launch.prefs.v4')).tone,1)
 }
 const setChannel=i=>change('#channels',i,'change')
 const body=()=>q('#copytext').value
@@ -180,7 +181,9 @@ for(const repo of ['expressjs/express','prettier/prettier','pallets/flask','mark
  // Exercise the original single-post path with all its existing assertions.
  const lengthMode=mode=>{click('#settings');change('#length',mode,'change');click('#confirm')}
  lengthMode('short')
+ click('#customize');assert(q('#writing').hidden)
  const original=await png()
+ click('#write');assert(q('#arttools').hidden)
  const measure=()=>{
   const post=[title(),body()].filter(Boolean).join('\n\n')
   assert.equal(q('#meter').hidden,false)
@@ -189,7 +192,7 @@ for(const repo of ['expressjs/express','prettier/prettier','pallets/flask','mark
  }
  measure()
  if(repo==='prettier/prettier'){
-  prepare('en',0)
+  prepare('en')
   const replayLegacy=tone=>{
    const legacy=draft(analyze(...samples[0]),tone,0,0)
    const [head,...rest]=legacy.split('\n\n')
@@ -212,8 +215,9 @@ for(const repo of ['expressjs/express','prettier/prettier','pallets/flask','mark
   setChannel(0);assert.equal(weight(measure()),307)
   click('#angles');btn('#hooks button',2);assert(weight(measure())<=280)
   click('#angles');btn('#hooks button',0);assert.equal(weight(measure()),307)
-  prepare('zh',0,'en');assert.match(q('#meter').textContent,/X 字符（估算）/);assert.match(q('#total').textContent,/超限/)
-  prepare('en',1);assert.match(measure(),/^Prettier formats (?:your )?code automatically/)
+  prepare('zh','en');assert.match(q('#meter').textContent,/X 字符（估算）/);assert.match(q('#total').textContent,/超限/)
+  prepare('en');assert.equal(weight(measure()),307)
+  click('#resetdraft');assert.match(measure(),/^Prettier formats (?:your )?code automatically/)
   replayLegacy(1);assert.equal(weight(measure()),260)
   await q('#copy').onclick();click('#zip')
   const kit=unzipSync(new Uint8Array(await zip.arrayBuffer()))
@@ -227,6 +231,7 @@ for(const repo of ['expressjs/express','prettier/prettier','pallets/flask','mark
  change('#headline','0123456789'.repeat(7));await png()
  click('#auto')
  change('#headline','My edited cover')
+ click('#write');assert(!q('#writing').hidden)
  change('#posttitle','Custom title');change('#copytext','My own draft');await q('#copy').onclick()
  assert.equal(clipboard,'Custom title\n\nMy own draft')
  click('#angles');btn('#hooks button',1);assert.notEqual(body(),'My own draft')
@@ -250,14 +255,16 @@ for(const repo of ['expressjs/express','prettier/prettier','pallets/flask','mark
  // Reddit in Chinese mode shows English community notice
  setChannel(1);assert(!q('#channelnote').hidden)
  setChannel(3);assert(q('#channelnote').hidden);assert.equal(body(),'中文草稿')
- prepare('zh',0);assert.notEqual(body(),'中文草稿')
- prepare('zh',2);assert.notEqual(body(),'中文草稿')
+ for(const i of [1,2,0]){
+  click('#angles');btn('#hooks button',i);assert.equal(body()==='中文草稿',i===0)
+ }
  lengthMode('short')
- prepare('zh',1,'en');assert.equal(body(),'My own draft');assert.equal(title(),'Custom title')
+ prepare('zh','en');assert.equal(body(),'My own draft');assert.equal(title(),'Custom title')
  assert.equal(q('#headline').value,'My edited cover')
  lengthMode('auto')
- prepare('en',1,'zh');assert.equal(body(),'中文草稿')
- change('#headline','修改过的标题');const saved=await png()
+ prepare('en','zh');assert.equal(body(),'中文草稿')
+ click('#customize');change('#headline','修改过的标题');const saved=await png()
+ click('#write')
  btn('.stamps button',0);assert.equal(q('.stamps button').getAttribute('aria-pressed'),'true')
  click('#zip')
  const files=unzipSync(new Uint8Array(await zip.arrayBuffer()))

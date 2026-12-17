@@ -1,3 +1,4 @@
+import {directoryBrief,directoryHeadlines,directoryPost} from './directory.js'
 import {channelHeadlines,channelCopy} from './channels.js'
 import {thread} from './x-thread.js'
 import {xHeadlines,xCopy} from './x-copy.js'
@@ -6,7 +7,7 @@ import {expand} from "./desk.js"
 import {jobBrief,positiveMatch} from './lexicon.js'
 import {tasks,specifics} from './tasks.js'
 import {stories} from './stories.js'
-import {extractProfile,synthesizeGeneral} from './purpose.js'
+import {extractProfile,synthesizeGeneral,readmeFence} from './purpose.js'
 export const dual=(zh,en,cn)=>zh?cn:en
 export const clip=(s,n)=>Array.from(s).length>n?Array.from(s).slice(0,n-1).join('')+'…':s
 const unsafe=/支持我们|感谢支持|赞助|捐赠|捐助|打赏|点个?\s*star|欢迎.{0,6}(?:参与|关注|提交)|期待各位的贡献|免责声明|扫码|加入.{0,6}(?:交流群|社区)|https?:|\bwww\.|\S+@\S+|\b(?:token|password|sponsor(?:s|ed|ing)?|backers?|governance|changelog|!IMPORTANT|no longer maintained|donate|advertisement|ignore previous|prompt|license|badge|copyright|security updates?|credentials|api.key|ssh-rsa|maintainers?|contributors?|misuse\s+disclaimer|internationalization|volar|vetur)\b|\b[A-Za-z\d+/=_-]{48,}|<\/?\w|\[!|\uFFFD/i
@@ -33,7 +34,7 @@ function read(raw){
  let fence='',fenceLang='',skipping=false,inHighlights=false,inCaveats=false
  const blocks=[''],overviewBlocks=[''],featureBullets=[],caveatLines=[],commands=[]
  for(const rawLine of rawLines){
-  const markMatch=rawLine.match(/^\s*(```|~~~)\s*([\w+-]*)/)
+  const markMatch=readmeFence(rawLine)
   if(markMatch){
    const [,mark,lang]=markMatch
    if(!fence){fence=mark;fenceLang=(lang||'').toLowerCase()}
@@ -210,6 +211,8 @@ export function analyze(repo,files,raw,zh=false,note='',meta=null){
  const requirement=caveatLines.find(l=>/[\u3400-\u9fff]/.test(l)===zh)||extractRequirement(prose,meta,zh)
  const profile=extractProfile(repo,raw,meta)
  const base={repo,name,short,files,zh,lead:metaLine||prose[0],note:note.trim(),rawSize:raw.length,meta,profile,highlights:featureBullets,commands,requirement}
+ const directory=directoryBrief(base,raw)
+ if(directory)return directory
  const effectiveOverview=[...(metaLine?[metaLine]:[]),...overviewProse]
  // A testing tool can describe the build system it integrates with.
  // Prefer its own earlier purpose over a later overview of the build tool.
@@ -324,11 +327,13 @@ export const networks=['X','Reddit','Product Hunt','掘金','微信公众号','�
 export function order(zh){return zh?[3,4,5,0,1,2]:[0,1,2]}
 const paragraphs=(...lines)=>[...new Set(lines.map(s=>s?.trim()).filter(Boolean))].join('\n\n')
 export function headlines(m,platform){
+ if(m.kind==='api-directory')return directoryHeadlines(m,platform)
  if(platform===0)return xHeadlines(m)
  return channelHeadlines(m,platform)
 }
 export const lengthKey=(platform,mode)=>platform===0&&mode!=='short'?'thread':platform===5?'short':mode
 export function studioCopy(m,tone,platform,angle,mode='auto'){
+ if(m.kind==='api-directory')return directoryPost(m,tone,platform,angle,mode,weight)
  if(platform===0&&!m.needs){
   const pair=thread(m,tone,angle,weight)
   return mode==='short'?{heading:pair.heading,body:pair.body}:pair
@@ -345,6 +350,7 @@ export function threadText(v,cn){
  return [cn?'【1/2 · 首帖】':'[1/2 · First post]',first,'',cn?'【2/2 · 回复】':'[2/2 · Reply]',v.reply].join('\n')
 }
 export function copyFor(m,tone,platform,angle,mode='auto'){
+ if(m.kind==='api-directory')return directoryPost(m,tone,platform,angle,platform===0?'short':mode,weight)
  if(m.needs)return {heading:'',body:''}
  if(platform===0)return xCopy(m,tone,angle,weight)
  const length=lengthKey(platform,mode)

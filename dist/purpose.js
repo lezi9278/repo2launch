@@ -112,6 +112,13 @@ function splitBilingualMeta(cleanMeta){
  return isChineseSentence(cleanMeta)?{zhMeta:cleanMeta,enMeta:''}:{zhMeta:'',enMeta:cleanMeta}
 }
 
+// README option definitions can start with a closed inline code span.
+// Such a span neither opens a block nor closes an example already in progress.
+export function readmeFence(line){
+ if(/^\s*`{3}[\w.-]{1,48}`{3}\s+[-–—:：]\s+\S/.test(line))return null
+ return line.match(/^\s*(```|~~~)\s*([\w+-]*)/)
+}
+
 export function extractProfile(repo,raw,meta=null){
  const [owner,slug]=repo.split('/')
  const slugNorm=normId(slug),repoNorm=normId(repo)
@@ -174,7 +181,7 @@ export function extractProfile(repo,raw,meta=null){
 
  for(let i=0;i<rawLines.length;i++){
   const line=rawLines[i]
-  const fMatch=line.match(/^\s*(```|~~~)\s*([\w+-]*)/)
+  const fMatch=readmeFence(line)
   if(fMatch){
    flushPara()
    if(!fence){fence=fMatch[1];fenceLang=(fMatch[2]||'').toLowerCase()}

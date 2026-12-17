@@ -3,8 +3,9 @@ import {paint} from './cover.js'
 import {analyze,studioCopy,firstPost,threadText,longerPost,headlines,order,networks,weight,lengthKey} from './editor.js'
 import {parseInput,importRepo,chineseReadme,getToken,setToken} from './github.js'
 import {mapTree} from './map.js'
-import {localize,message,labels,icons} from './lang.js'
+import {localize,message,labels} from './lang.js'
 import {bundle,pngBytes} from './bundle.js'
+import {prefKey,initialPrefs,resetGull} from './home.js'
 import examples from './examples.js'
 const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
 const put=(el,value)=>{if(el)el.textContent=value}
@@ -86,14 +87,7 @@ function sample(i){
  const dirs=sampleDirs[repo.split('/')[1]]||[]
  load(repo,names.map(name=>({name,path:name,type:dirs.includes(name)?'dir':'file'})),raw,true)
 }
-const prefKey='repo2launch.prefs.v4'
-function readPrefs(){
- let v={}
- try{v=JSON.parse(localStorage.getItem(prefKey))||{}}catch{}
- const lang=['zh','en'].includes(v.lang)?v.lang:/^zh\b/i.test(navigator.language)?'zh':'en'
- return {lang,length:['short','detail','auto'].includes(v.length)?v.length:'auto',output:['zh','en','auto'].includes(v.output)?v.output:'auto',tone:[0,1,2].includes(v.tone)?v.tone:1,reduce:v.reduce===true}
-}
-let prefs=readPrefs(),zh=false,cn=false,tone=1,data,model,state,dirty=false,frame,error='',busy=false,timer,choice
+let prefs=initialPrefs,zh=false,cn=false,tone=1,data,model,state,dirty=false,frame,error='',busy=false,timer
 const t=(a,b)=>zh?b:a
 const input=$('#url'),status=$('#status'),title=$('#posttitle'),edit=$('#copytext'),headline=$('#headline'),card=$('#card')
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}})
@@ -111,7 +105,7 @@ function saveSession(){
  try{
   session()?.setItem(sessionKey,JSON.stringify({
    repo:data.repo,entries:data.entries,raw:data.raw,rawZh:data.rawZh||'',sample:data.sample,
-   release:data.release||null,meta:data.meta||null,dirty,home:!$('#home').hidden,
+   release:data.release||null,meta:data.meta||null,dirty,cover:data.cover,home:!$('#home').hidden,
    zh:packState(data.zh),en:packState(data.en)
   }))
  }catch{}
@@ -143,46 +137,62 @@ function renderRecent(){
  }
 }
 const mm=window.matchMedia('(prefers-reduced-motion: reduce)')
-const motion=()=>document.body.classList.toggle('paused',mm.matches||prefs.reduce)
+function motion(){
+ if(document.body.classList.toggle('paused',mm.matches||prefs.reduce))resetGull()
+}
 mm.onchange=motion
-const narrow=window.matchMedia('(max-width:760px)')
-const reply=$('#reply'),thread=$('#thread')
-const fold=$('#fold'),meter=$('#meter')
-function showCover(){
- $('#artbody').hidden=narrow.matches&&fold.getAttribute('aria-expanded')!=='true'
+const reply=$('#reply'),thread=$('#thread'),meter=$('#meter')
+function switchView(cover){
+ data.cover=cover
+ $('#writing').hidden=cover
+ $('#arttools').hidden=!cover
+ $('#customize').setAttribute('aria-pressed',cover)
+ $('#write').setAttribute('aria-pressed',!cover)
+ if(!cover)size()
 }
-narrow.onchange=showCover
-fold.onclick=()=>{
- fold.setAttribute('aria-expanded',fold.getAttribute('aria-expanded')!=='true')
- showCover()
+$('#jump').onclick=()=>{
+ reply.focus({preventScroll:true})
+ const box=$('#message')
+ box.scrollTop+=thread.getBoundingClientRect().top-box.getBoundingClientRect().top
 }
+$('#write').onclick=()=>{switchView(false);saveSession()}
+$('#customize').onclick=()=>{
+ if(data.cover)return
+ switchView(true);draw();saveSession()
+}
+$('#draftsettings').onclick=$('#options').onclick=()=>$('#settings').click()
 function help(open){
  meter.setAttribute('aria-expanded',open)
  $('#counthelp').hidden=!open
 }
 meter.onclick=()=>help($('#counthelp').hidden)
 const layers=new Map()
+let lastPreview=''
+const scratch=document.createElement('canvas')
+scratch.width=card.width;scratch.height=card.height
 let looks,thumbs,styleNames
 const stems=['fold','signal','demo','paper']
 const baseName=()=>data.repo.split('/')[1]+(cn?'-zh':'-en')
 function draw(refresh=false){
- if(refresh)layers.clear()
- const {style,variant,angle,lines}=state
+ if(refresh){layers.clear();lastPreview=''}
+ const {style,variant}=state
  select(looks[style])
  $('#auto').setAttribute('aria-pressed',style===model.style)
  const reason=model.kind==='format'?t('Formatting example · before and after','格式化示例 · 对比排版前后'):model.topic
  put($('#reason'),style===model.style?reason+' · '+t('Illustration','示意图'):t('Manual pick. Auto restores ','手选风格。自动匹配可恢复')+styleNames[model.style])
- const line=lines[angle]?.trim()||model.titles[angle]
+ const line=coverLine()
  paint(card,model,style,line,variant,layers)
- const mini=$('#mini')
- mini.getContext('2d').drawImage(card,0,0,mini.width,mini.height)
  card.setAttribute('aria-label',model.name+' — '+line+' ('+styleNames[style]+')')
  $('#save').dataset.filename=baseName()+'-'+stems[style]+'.png'
 
- if(refresh&&!$('#arttools').hidden)thumbs.forEach((canvas,i)=>{
-  const context=canvas.getContext('2d');context.save();context.scale(.25,.25)
-  paint(canvas,model,i,model.titles[0],variant);context.restore()
- })
+ // Share the full-size painted backgrounds across the picker and export.
+ if(!$('#arttools').hidden&&line!==lastPreview){
+  thumbs.forEach((canvas,i)=>{
+   if(i!==style)paint(scratch,model,i,line,variant,layers)
+   canvas.getContext('2d').drawImage(i===style?card:scratch,0,0,canvas.width,canvas.height)
+  })
+  lastPreview=line
+ }
 }
 function stamp(){
  const count=state.checked.filter(Boolean).length
@@ -201,11 +211,10 @@ $('#auto').onclick=()=>{state.style=model.style;artChange()}
 $('#remix').onclick=()=>{state.variant=(state.variant+1)%3;artChange(true);toast(t('Colors changed','已换配色'))}
 $('#shuffle').onclick=()=>{state.angle=(state.angle+1)%3;headline.value=state.lines[state.angle];artChange()}
 headline.oninput=()=>{
- dirty=true;state.lines[state.angle]=headline.value;cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>artChange())
+ dirty=true;state.lines[state.angle]=headline.value;state.checked[0]=false;saveSession();cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>artChange())
 }
-function png(){
- cancelAnimationFrame(frame);draw()
- return card.toDataURL('image/png')
+function coverLine(){
+ return state.lines[state.angle]?.trim()||model.titles[state.angle]
 }
 
 function toast(s,warn=false){
@@ -213,7 +222,10 @@ function toast(s,warn=false){
  e.classList.add('show')
  timer=setTimeout(()=>e.classList.remove('show'),warn?5000:2600)
 }
-function pop(sel){const el=$(sel);el.showModal();el.scrollTop=0}
+function pop(sel){
+ const el=$(sel)
+ el.showModal();el.scrollTop=0
+}
 for(const d of all('dialog')){
  d.querySelector('.close').onclick=()=>d.close()
  d.onclick=e=>{if(e.target===d){const r=d.getBoundingClientRect()
@@ -222,15 +234,10 @@ for(const d of all('dialog')){
 $('#sources').onclick=()=>pop('#brief')
 $('#codemap').onclick=()=>{mapTree(data,model,zh);pop('#map')}
 $('#about').onclick=()=>pop('#help')
-const both=all('#voices button')
 function settingPreview(){
  const cnUI=$('#language').value==='zh'
  labels(cnUI,$('#prefs'));$('#prefs').lang=cnUI?'zh-CN':'en'
- select(both[choice])
- put($('#tonehint'),(cnUI?
- ['犀利吐槽常见痛点，顺手把工具的适用边界和硬限制摊开讲清。','轻松有网感，像同行朋友安利好工具一样把爽点和亮点聊透。','温和好上手，没有压迫感地带你跑通第一步。']:
- ['Sharp pain-point hook with candid trade-offs and boundaries.','Lively builder banter highlighting practical wins and features.','Warm, approachable walkthrough that makes the first step effortless.'])[choice])
- if($('#voicenote'))$('#voicenote').hidden=true
+
 }
 $('#langtoggle').onclick=()=>{
  prefs={...prefs,lang:zh?'en':'zh'}
@@ -240,12 +247,11 @@ $('#langtoggle').onclick=()=>{
 $('#settings').onclick=()=>{
  $('#length').value=prefs.length;$('#language').value=prefs.lang;$('#output').value=prefs.output
  if($('#ghtoken'))$('#ghtoken').value=getToken()
- choice=tone;$('#reduce').checked=prefs.reduce;settingPreview();pop('#prefs')
+ $('#reduce').checked=prefs.reduce;settingPreview();pop('#prefs')
 }
 $('#language').onchange=settingPreview
-both.forEach((btn,i)=>btn.onclick=()=>{choice=i;settingPreview()})
 $('#confirm').onclick=()=>{
- prefs={length:$('#length').value,lang:$('#language').value,output:$('#output').value,tone:choice,reduce:$('#reduce').checked}
+ prefs={length:$('#length').value,lang:$('#language').value,output:$('#output').value,tone:prefs.tone,reduce:$('#reduce').checked}
  if($('#ghtoken'))setToken($('#ghtoken').value)
  let local=true
  try{localStorage.setItem(prefKey,JSON.stringify(prefs))}catch{local=false}
@@ -266,13 +272,39 @@ function current(i){
  return i===2&&text?model.name+'\n\n'+text:text
 }
 function size(){
- if($('article').hidden)return
+ if($('article').hidden||$('#writing').hidden)return
+ const scroll=$('#message').scrollTop
  for(const e of thread.hidden?[title,edit]:[title,edit,reply]){
   e.style.height='auto'
   e.style.height=Math.ceil(e.scrollHeight+2)+'px'
  }
+ $('#message').scrollTop=scroll
+ fade()
+ const group=$('#platforms'),active=group.querySelector('[aria-pressed=true]')
+ if(active&&group.scrollWidth>group.clientWidth){
+  const x=active.getBoundingClientRect().left-group.getBoundingClientRect().left
+  if(x<6||x+active.offsetWidth>group.clientWidth-6)group.scrollLeft+=x-(group.clientWidth-active.offsetWidth)/2
+ }
 }
+function fade(){
+ const el=$('#message')
+ el.classList.toggle('more',el.scrollHeight-el.clientHeight-el.scrollTop>5)
+}
+$('#message').onscroll=fade
+if(window.ResizeObserver)new window.ResizeObserver(fade).observe($('#message'))
 window.addEventListener('resize',size)
+// Safari can resize only the visual viewport. Keep the sheet above the
+// keyboard, and let the page itself scroll on very short viewports.
+function viewport(){
+ const v=window.visualViewport
+ if(!v||v.scale!==1)return
+ const css=document.documentElement.style
+ css.setProperty('--visible',Math.round(v.height)+'px')
+ css.setProperty('--keyboard',Math.max(0,window.innerHeight-v.height-v.offsetTop)+'px')
+}
+window.visualViewport?.addEventListener('resize',viewport)
+window.visualViewport?.addEventListener('scroll',viewport)
+viewport()
 function updateLaunchLink(s){
  const link=$('#launchlink')
  if(!link)return
@@ -321,11 +353,18 @@ function compose(){
  const ch=state.channel,v=fields(ch)
  const pair=ch===0&&v.reply!==undefined
  thread.hidden=$('#firstlabel').hidden=!pair
- edit.rows=pair?1:5
+ edit.rows=pair?1:2
  reply.value=pair?v.reply:''
  reply.lang=cn?'zh-CN':'en'
  put($('#copy span'),pair?t('Copy first','复制首帖'):t('Copy post','复制全文'))
  $('#channels').value=ch
+ put($('#destination'),networks[ch]);$('#destination').dataset.channel=ch
+ for(const b of all('#platforms button')){
+  const active=Number(b.value)===ch
+  b.setAttribute('aria-pressed',active)
+  b.tabIndex=active?0:-1
+ }
+ $('#message').scrollTop=0
  const cnote=$('#channelnote')
  if(cnote){
   const enCommunity=cn&&(ch===1||ch===2)&&!model.needs
@@ -339,7 +378,7 @@ function compose(){
   edit.placeholder=t('The full description exceeds the X limit. Add a shorter line above or write here.','原文超过 X 上限。请在上方补充一句简短用途，或直接在这里写。')
  }
  $('#angles').disabled=model.needs
- size();count()
+ count();size()
 }
 $('#switchout').onclick=()=>{
  const targetCh=state.channel
@@ -360,9 +399,34 @@ for(const el of [title,edit,reply])el.oninput=()=>{
  const draft={heading:title.value,body:edit.value}
  if(!thread.hidden)draft.reply=reply.value
  dirty=true;state.edits.set(key(state.channel),draft)
- state.checked[1]=false;stamp();size();count();saveSession()
+ state.checked[1]=false;stamp();count();size();saveSession()
 }
-$('#channels').onchange=()=>{state.channel=Number($('#channels').value);compose();saveSession();reveal($('#draft'))}
+function chooseChannel(channel){
+ if(channel===state.channel)return
+ state.channel=channel;compose();saveSession();reveal($('#draft'))
+}
+$('#channels').onchange=()=>chooseChannel(Number($('#channels').value))
+function platforms(){
+ const menu=$('#channels'),group=$('#platforms')
+ menu.replaceChildren();group.replaceChildren()
+ for(const i of order(cn)){
+  add(menu,'option',networks[i]).value=i
+  const b=add(group,'button')
+  b.type='button';b.value=i;b.title=networks[i];b.setAttribute('aria-label',networks[i])
+  add(b,'span',networks[i])
+  if(cn&&(i===4||i===2)){
+   const short=add(b,'span',i===4?'公众号':'PH')
+   short.className='compact';short.setAttribute('aria-hidden','true')
+  }
+  b.onclick=()=>chooseChannel(i)
+ }
+}
+$('#platforms').onkeydown=e=>{
+ const items=all('#platforms button'),i=items.indexOf(e.target),n=items.length
+ const index={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,Home:0,End:n-1}[e.key]
+ if(index===undefined||e.altKey||e.ctrlKey||e.metaKey)return
+ e.preventDefault();items[index].click();items[index].focus({preventScroll:true})
+}
 function reveal(el){
  if(!document.body.classList.contains('paused'))el?.animate?.([{opacity:.5,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:160,easing:'ease-out'})
 }
@@ -396,22 +460,42 @@ function download(bytes,type,name){
  document.body.append(a);a.click();a.remove()
  setTimeout(()=>URL.revokeObjectURL(uri),30000)
 }
-$('#save').onclick=()=>{
- try{download(pngBytes(png()),'image/png',$('#save').dataset.filename);toast(t('PNG sent to downloads','已发起 PNG 下载'))}
- catch{toast(t('Could not export the cover. Try the kit.','无法导出封面，请尝试打包下载。'),true)}
-}
-$('#zip').onclick=()=>{
+// Both exports wait for the same redraw. Keep the warm path synchronous
+// and preserve the click-time kit even if the user edits while fonts load.
+async function exportCover(kit){
+ const button=$(kit?'#zip':'#save')
  try{
-  const bytes=bundle(png(),networks.map((_,i)=>order(cn).includes(i)?(i===0?threadText(fields(0),cn):current(i)):''),model,state.checked,headline.value.trim()||model.titles[state.angle])
-  download(bytes,'application/zip',baseName()+'-kit.zip')
-  toast(model.needs?t('Cover and notes only. No drafts yet.','已打包封面和手记，暂缺文案。'):t('ZIP sent to downloads','已发起 ZIP 下载'))
- }catch{toast(t('ZIP failed. Save the PNG and copy the posts separately.','打包失败，请分别保存封面和复制文案。'),true)}
+  const project=model,{style,variant}=state,line=coverLine()
+  const filename=kit?baseName()+'-kit.zip':button.dataset.filename
+  const checked=[...state.checked]
+  const posts=kit?networks.map((_,i)=>order(cn).includes(i)?(i===0?threadText(fields(0),cn):current(i)):''):null
+  if(fontWait){
+   button.disabled=true
+   toast(t('Preparing the cover…','正在准备封面…'))
+   await fontWait
+  }
+  let canvas=card
+  if(project===model&&style===state.style&&variant===state.variant&&line===coverLine()){
+   cancelAnimationFrame(frame);draw()
+  }else{
+   canvas=document.createElement('canvas')
+   canvas.width=card.width;canvas.height=card.height
+   paint(canvas,project,style,line,variant)
+  }
+  const uri=canvas.toDataURL('image/png')
+  if(kit){
+   download(bundle(uri,posts,project,checked,line),'application/zip',filename)
+   toast(project.needs?t('Cover and notes only. No drafts yet.','已打包封面和手记，暂缺文案。'):t('ZIP sent to downloads','已发起 ZIP 下载'))
+  }else{
+   download(pngBytes(uri),'image/png',filename)
+   toast(t('PNG sent to downloads','已发起 PNG 下载'))
+  }
+ }catch{
+  toast(kit?t('ZIP failed. Save the PNG and copy the posts separately.','打包失败，请分别保存封面和复制文案。'):t('Could not export the cover. Try the kit.','无法导出封面，请尝试打包下载。'),true)
+ }finally{button.disabled=false}
 }
-$('#customize').onclick=()=>{
- const panel=$('#arttools'),open=panel.hidden
- panel.hidden=!open;$('#customize').setAttribute('aria-expanded',open)
- if(open){draw(true);reveal(panel)}
-}
+$('#save').onclick=()=>exportCover(false)
+$('#zip').onclick=()=>exportCover(true)
 function render(){
  cancelAnimationFrame(frame)
  const id=cn?'zh':'en'
@@ -423,7 +507,11 @@ function render(){
  if(state.lastTone!==tone||state.lastLength!==prefs.length){state.lastLength=prefs.length;state.checked[1]=false;state.lastTone=tone}
  state.style??=model.style;state.lines??=[...model.titles]
  for(const el of [edit,title,headline,$('#hooks'),card,$('#pitch')])el.lang=cn?'zh-CN':'en'
- put($('#title'),data.repo);put($('#source'),data.sample?t('Saved sample','内置样稿'):t('Live GitHub','实时读取'))
+ const [owner,slug]=data.repo.split('/')
+ $('#title').replaceChildren()
+ add($('#title'),'span',owner+'/')
+ $('#title').append(slug);$('#title').title=data.repo;$('#title').setAttribute('aria-label',data.repo)
+ put($('#source'),data.sample?t('Saved sample','内置样稿'):t('Live GitHub','实时读取'))
  const basis=$('#basis')
  if(basis){
   basis.className='badge'+(model.needs?' warn':model.verified?'':' general')
@@ -435,43 +523,94 @@ function render(){
   const summary=[meta?.language,formatStars(meta?.stars),meta?.license,meta?.archived?t('Archived','已归档'):''].filter(Boolean).join(' · ')
   rmeta.hidden=!summary;put(rmeta,summary)
  }
- const promptBox=$('#prompt')
- promptBox.hidden=model.kind!=='general'
- const collapsed=!model.needs&&Boolean(state.note)&&!state.editingPitch
- promptBox.classList.toggle('applied',collapsed)
- if($('#promptform'))$('#promptform').hidden=collapsed
- if($('#promptdone')){
-  $('#promptdone').hidden=!collapsed
-  if(collapsed)put($('#pitched'),t('Custom positioning: “','已采用自定义定位：“')+state.note+'”')
- }
- $('#pitch').value=state.pitch
- $('#pitch').placeholder=cn?'例如，帮小团队整理会议记录。':'For example, organize meeting notes for small teams.'
- const promptHint=model.needs?t('The README is too thin. Add a line in the writing language.','公开资料不足以写稿，请用生成语言补充一句用途。'):
-  model.crossLang?t('Drafted from original README excerpt. Add a custom line if you want native wording.','README 为英文，已引用原文简介生成初稿；如需纯中文表达，可在上方补充一句定位。'):
-  t('Optional. Add a custom one-line positioning; existing edits are kept.','可选。补充一句自定义定位；已手改的内容会保留。')
- put($('#prompt p'),promptHint)
- $('#prompt p').classList.toggle('warn',model.needs)
- const menu=$('#channels');menu.replaceChildren()
- for(const i of order(cn))add(menu,'option',networks[i]).value=i
+ updatePitch()
+ platforms()
+ const length=all('#length option').find(o=>o.value===prefs.length)
+ put($('#options span'),[cn?'中文':'EN',prefs.length==='auto'?t('Auto','自动篇幅'):length.textContent].join(' · '))
+ switchView(Boolean(data.cover))
  styleNames=t(['Fold','Signal','Demo','Paper'],['折页','信号','演示','手绘'])
  looks=buttons('#styles',styleNames,i=>{state.style=i;artChange()})
  thumbs=looks.map(b=>{const thumb=add(b,'canvas');thumb.width=300;thumb.height=158;b.prepend(thumb);thumb.setAttribute('aria-hidden',true);return thumb})
  headline.value=state.lines[state.angle]
  draw(true);compose();brief();stamp()
 }
-$('#pitch').oninput=()=>{state.pitch=$('#pitch').value;dirty=true;saveSession()}
-$('#editpitch').onclick=()=>{state.editingPitch=true;render();$('#pitch').focus();$('#pitch').select()}
+const sheet=$('#prompt'),pitch=$('#pitch')
+let opener=null
+function updatePitch(){
+ // v18's specialized templates do not consume a user description.
+ const supported=model.kind==='general'
+ const viewing=Boolean(state.note)&&!state.editingPitch
+ const label=model.needs?t('Add intro','补充定位'):state.note?t('Edit intro','修改定位'):
+  state.pitch?.trim()?t('Resume intro','继续补充'):t('Add intro','补充定位')
+ for(const id of ['#openpitch','#coverpitch']){
+  $(id).hidden=!supported
+  put($(id+' span'),label)
+ }
+ $('#draftsettings').hidden=supported
+ $('#needs').hidden=!model.needs
+ $('#draft').hidden=Boolean(model.needs)
+ $('#promptform').hidden=viewing;$('#promptdone').hidden=!viewing
+ put($('#pitched'),state.note)
+ pitch.value=state.pitch??state.note
+ pitch.placeholder=cn?'例如，帮小团队整理会议记录':'For example, organize meeting notes for small teams.'
+ $('#clearPitch').hidden=!state.note
+ $('#apply').hidden=viewing
+ $('#apply').disabled=!pitch.value.trim()
+ const hint=viewing?t('This description is in use. You can edit it or restore the original.','正在使用这句定位，可修改或撤回。'):
+  model.needs?t('Write in the selected post language to start your draft.','请用文案语言补充一句用途。'):
+  model.crossLang?t('The draft quotes the README. Add a line in your post language.','初稿引用了 README 原文。可以用文案语言补充定位。'):
+  t('Edits you made to the draft will be kept.','已手动修改的文案会保留。')
+ put($('#pitchhint'),hint)
+}
+for(const b of all('.pitch-open')){
+ b.setAttribute('aria-expanded','false')
+ b.onclick=()=>{
+  opener=b;state.editingPitch=!state.note||state.pitch!==state.note;updatePitch()
+  b.setAttribute('aria-expanded','true')
+  pop('#prompt')
+  if(!state.editingPitch){$('#editpitch').focus();return}
+  pitch.focus({preventScroll:true})
+  pitch.setSelectionRange(pitch.value.length,pitch.value.length)
+ }
+}
+function returnFocus(){
+ if(!opener)return
+ opener.setAttribute('aria-expanded','false')
+ const target=opener.closest('[hidden]')?$('#openpitch'):opener
+ opener=null
+ target.focus({preventScroll:true})
+}
+sheet.addEventListener('close',()=>{
+ if(sheet.open||!opener)return
+ state.editingPitch=false;updatePitch();saveSession();returnFocus()
+})
+pitch.oninput=()=>{
+ state.pitch=pitch.value;dirty=true;$('#apply').disabled=!pitch.value.trim();saveSession()
+}
+pitch.onkeydown=e=>{
+ if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();$('#apply').click()}
+}
+$('#editpitch').onclick=()=>{state.editingPitch=true;updatePitch();pitch.focus();pitch.select()}
 $('#apply').onclick=()=>{
- const next=state.pitch.trim()
- if(!next){$('#pitch').focus();return}
+ const next=pitch.value.trim()
+ if(next)applyPitch(next)
+}
+$('#clearPitch').onclick=()=>applyPitch('')
+function applyPitch(next){
  const prior=state.lines.map((line,i)=>line===model.titles[i]?null:line)
- state.note=next;state.editingPitch=false;state.checked.fill(false);dirty=true
+ state.pitch=next;state.note=next;state.editingPitch=false;state.checked.fill(false);dirty=true
  const activeRaw=(cn&&data.rawZh)?data.rawZh:data.raw
  const revised=analyze(data.repo,data.entries.map(x=>x.name),activeRaw,cn,next,data.meta)
- state.lines=prior.map((v,i)=>v??revised.titles[i]);render();saveSession();toast(t('Description applied','已采用你的定位'))
+ state.lines=prior.map((v,i)=>v??revised.titles[i])
+ if(sheet.open)sheet.close()
+ render();saveSession();returnFocus()
+ toast(next?t('Description applied','已采用你的定位'):t('Description removed','已撤回定位'))
 }
 function display(home){
+ resetGull()
  document.body.classList.toggle('welcome',home)
+ $('#repohead').hidden=home;$('.brand').hidden=!home
+ $('meta[name="theme-color"]').content=home?'#d8f0ff':'#faf8f2'
  $('#home').hidden=!home;$('article').hidden=home
  $('#resume').hidden=!data
  if(data)put($('#resume span'),t('Back to ','返回 ')+data.repo)
@@ -488,8 +627,8 @@ function load(repo,entries,raw,sample=false,release=null,meta=null,rawZh=''){
  data={repo,entries,raw,rawZh:rawZh||'',sample,release,meta,cache:new Map()};dirty=false;error=''
  if(!sample)pushRecent(repo)
  put(status,'');input.removeAttribute('aria-invalid')
- fold.setAttribute('aria-expanded','false');showCover();help(false)
- $('.pass').open=false;$('#arttools').hidden=true;$('#customize').setAttribute('aria-expanded','false')
+ help(false)
+ $('.pass').open=false
  render();display(false)
 }
 $('#examples').onclick=()=>{
@@ -544,7 +683,7 @@ function restoreOrDeepLink(){
   const saved=JSON.parse(rawSession)
   if(!saved?.repo||!Array.isArray(saved.entries)||typeof saved.raw!=='string')return
   data={
-   repo:saved.repo,entries:saved.entries,raw:saved.raw,rawZh:typeof saved.rawZh==='string'?saved.rawZh:'',sample:Boolean(saved.sample),
+   cover:Boolean(saved.cover),repo:saved.repo,entries:saved.entries,raw:saved.raw,rawZh:typeof saved.rawZh==='string'?saved.rawZh:'',sample:Boolean(saved.sample),
    release:saved.release||null,meta:saved.meta||null,cache:new Map(),
    zh:unpackState(saved.zh),en:unpackState(saved.en)
   }
@@ -553,5 +692,14 @@ function restoreOrDeepLink(){
   display(Boolean(saved.home))
  }catch{}
 }
-icons();sync();restoreOrDeepLink()
-Promise.allSettled(['500 24px Plex','700 80px DM','500 40px DM'].map(f=>document.fonts.load(f))).then(()=>{if(data){draw(true);size()}})
+for(const button of all('.baractions button,.links button'))button.disabled=false
+sync();restoreOrDeepLink()
+// A failed face settles too. Rebuild the cached artwork and thumbnails
+// with the same available fonts the browser will use for the download.
+const coverFonts=['italic 700 88px Fraunces','500 24px Plex','700 80px DM','500 40px DM']
+let fontWait=Promise.allSettled(coverFonts.map(async f=>document.fonts.load(f)))
+ .then(()=>document.fonts?.ready)
+ .then(()=>{
+  fontWait=null
+  if(data){draw(true);size()}
+ })

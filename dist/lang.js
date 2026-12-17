@@ -18,6 +18,8 @@ export function message(key,zh){
 }
 
 const strokes={
+ scope:'M19 13a8 8 0 1 1-8-8 M15 13a4 4 0 1 1-4-4 M11 13l6-6V4l3-3v3h3l-3 3h-3',
+ picture:'M3 4h18v16H3zM3 16l6-6 5 5 3-3 4 4M16 8a1 1 0 1 0 .1 0',
  info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5',
  settings:'M4 7h4m5 0h7m-16 10h8m5 0h3 M13 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M17 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
  sliders:'M3 7h9m5 0h4M3 17h3m5 0h10M12 5h5v4h-5zM6 15h5v4H6z',
@@ -29,7 +31,7 @@ const strokes={
  pen:'m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z',
  shuffle:'M3 6h2c6 0 8 12 13 12h3m-3-3 3 3-3 3M3 18h2q3 0 5-4m4-5q2-3 4-3h3m-3-3 3 3-3 3',
  download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
- copy:'M9 9h12v12H9zM15 5V3H3v12h2',
+ copy:'M10 8h9q2 0 2 2v9q0 2-2 2h-9q-2 0-2-2v-9q0-2 2-2M16 5q0-2-2-2H5q-2 0-2 2v9q0 2 2 2',
  colors:'M12 3a9 9 0 1 0 0 18c3 0-2-5 3-5h2c7 0 5-13-5-13M7 13h.1M9 8h.1M14 7h.1M17 11h.1',
  stamp:'M3 20h18M4 16c0-5 6-3 6-6s-2-3-2-5c0-4 8-4 8 0 0 2-2 3-2 5s6 1 6 6z',
  book:'M12 6C8 3 4 4 2 4v14q6-1 10 2 4-3 10-2V4q-6-1-10 2v14',
@@ -55,14 +57,19 @@ export function localize(zh){
  document.documentElement.lang=t('en','zh-CN')
  document.title=t('Repo2Launch · GitHub launch posts and covers','Repo2Launch · 项目文案与分享封面')
  labels(zh)
+ for(const id of ['back','resetdraft','settings']){
+  const button=document.getElementById(id)
+  if(button)button.title=button.querySelector('span').textContent
+ }
  const toggle=document.querySelector('#langtoggle')
  if(toggle){
   toggle.textContent=t('中文','EN')
   toggle.setAttribute('aria-label',t('Switch interface to Chinese','切换界面为英文'))
  }
  for(const [selector,en,cn] of [
+  ['#gull','Say hello to the seagull','和海鸥打招呼'],
   ['#url','Public GitHub repository URL','公开 GitHub 仓库链接'],
-  ['.post','Post drafts','发布稿'],['#channels','Channel','发布渠道'],
+  ['.post','Post drafts','发布稿'],['#channels','Channel','发布渠道'],['#platforms','Choose a channel','选择发布平台'],
   ['#posttitle','Post headline','稿件标题'],['#copytext','Post body','正文']
  ])document.querySelector(selector)?.setAttribute('aria-label',t(en,cn))
 }

@@ -1,10 +1,88 @@
 // Keep technical terms intact in mixed-language headlines.
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'word'}):null
 export function titleTokens(text){
- return text.split(/(微信公众号|公众号|代码高亮|代码评审|代码格式|格式化|流程图|大模型|热更新|命令行|[a-zA-Z0-9_./@+-]+)/gu)
+ return text.split(/(自动|统一|微信公众号|公众号|代码高亮|代码评审|代码格式|格式化|流程图|大模型|热更新|命令行|(?:[\p{Script=Latin}0-9_./@+-]\p{M}*)+)/gu)
   .flatMap((part,i)=>i%2?[part]:segmenter?[...segmenter.segment(part)].map(x=>x.segment):[...part])
 }
 const clip=(s,n)=>Array.from(s).length>n?Array.from(s).slice(0,n-1).join('')+'…':s
+const clusters=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null
+const glyphs=s=>clusters?[...clusters.segment(s)].map(x=>x.segment):[...s]
+const sans='DM, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif'
+const book='Fraunces, "Songti SC", "Noto Serif CJK SC", serif'
+const closing=/^[、，。：；？！）】」』》…,.!?;:)}\]]/u
+const opening=/[（【「『《({\[]$/u
+
+// Keep words together unless even a single token is wider than the column.
+// Punctuation belongs to its neighbour, including at the edge of the canvas.
+function units(text){
+ const result=[]
+ for(const token of titleTokens(text.trim().replace(/\s+/g,' '))){
+  for(const v of token.split(/(?<=[_\-/])/)){
+   if(!v)continue
+   if(result.length&&(closing.test(v)||opening.test(result.at(-1))||/^\p{M}/u.test(v)))result[result.length-1]+=v
+   else result.push(v)
+  }
+ }
+ return result
+}
+function linesAt(g,words,width){
+ const measure=v=>g.measureText(v).width
+ const lines=[]
+ let line=''
+ for(const word of words){
+  const parts=measure(word)>width?glyphs(word):[word]
+  for(const piece of parts){
+   if(!line&&!piece.trim())continue
+   if(line&&measure((line+piece).trimEnd())>width){
+    let carry=''
+    if(closing.test(piece)||opening.test(line)){
+     const chars=glyphs(line.trimEnd())
+     carry=chars.pop();line=chars.join('')
+    }
+    if(line.trim())lines.push(line.trimEnd())
+    line=carry+piece.trimStart()
+   }else line+=piece
+  }
+ }
+ if(line.trim())lines.push(line.trim())
+ return lines
+}
+// Fit a measured text block, then tighten the column to balance short tails.
+export function fitBlock(g,text,width,height,maxSize,face,leading){
+ const words=units(text)
+ const font=size=>face.replace('@',size+'px')
+ let lo=16,hi=maxSize,best
+ while(lo<=hi){
+  const size=(lo+hi)>>1
+  g.font=font(size)
+  const lines=linesAt(g,words,width)
+  const step=Math.ceil(size*leading),h=size+(lines.length-1)*step
+  if(h<=height){
+   best={size,lines,step,h,font:g.font}
+   lo=size+1
+  }else hi=size-1
+ }
+ if(!best){
+  g.font=font(16)
+  const step=Math.ceil(16*leading),n=Math.floor((height-16)/step)+1
+  const lines=linesAt(g,words,width).slice(0,n)
+  const last=glyphs(lines.at(-1))
+  while(last.length&&g.measureText(last.join('')+'…').width>width)last.pop()
+  lines[n-1]=last.join('')+'…'
+  best={size:16,lines,step,h:16+(n-1)*step,font:g.font}
+ }
+ g.font=best.font
+ if(best.lines.length>1){
+  const longest=Math.max(...words.map(v=>g.measureText(v).width))
+  for(let w=width*.95;w>=width*.58;w-=width*.05){
+   if(longest<=width&&longest>w)break
+   const trial=linesAt(g,words,w)
+   if(trial.length!==best.lines.length)break
+   if(g.measureText(trial.at(-1)).width>=g.measureText(best.lines.at(-1)).width)best.lines=trial
+  }
+ }
+ return best
+}
 export function paint(c,m,style,headline,variant=0,cache=null){
  const g=c.getContext('2d'),ink='#172327',paper='#f8f7f2'
  const {repo,name,topic,kind}=m
@@ -23,59 +101,39 @@ export function paint(c,m,style,headline,variant=0,cache=null){
   }
   g.fillText(out,x,y)
  }
- const wrap=(s,x,y,w,size,lines,color,weight=600)=>{
-  const tokens=titleTokens(s),minSize=24
-  let out=[],finalSize=size
-  for(let sz=size;sz>=minSize;sz--){
-   finalSize=sz
-   g.font=weight+' '+sz+'px DM, "Noto Sans CJK SC", sans-serif'
-   out=['']
-   for(const token of tokens){
-    if(g.measureText(token).width>w){
-     for(const ch of Array.from(token)){
-      const next=out.at(-1)+ch
-      if(g.measureText(next).width>w&&out.at(-1))out.push(ch)
-      else out[out.length-1]=next
-     }
-     continue
-    }
-    const line=out.at(-1)+token
-    if(g.measureText(line).width>w&&out.at(-1)&&!/^[，。！？、：；,.!?]/.test(token))out.push(token.trimStart())
-    else out[out.length-1]=line
-   }
-   if(out.length<=lines)break
-  }
-  if(out.length>lines){
-   out=out.slice(0,lines)
-   const chars=Array.from(out[lines-1].trimEnd())
-   while(chars.length>1&&g.measureText(chars.join('')+'…').width>w)chars.pop()
-   out[lines-1]=chars.join('')+'…'
-  }else if(out.length>1&&/^[\u3400-\u9fff]/.test(s)){
-   const prev=out.at(-2),last=out.at(-1)
-   const cut=prev.search(/[，。、？]/)+1
-   if(cut>1&&g.measureText(prev.slice(cut)+last).width<=w&&cut>=3){
-    out[out.length-2]=prev.slice(0,cut);out[out.length-1]=prev.slice(cut)+last
-   }else if(g.measureText(last).width<w*.65){
-    const words=titleTokens(prev+last)
-    let best=g.measureText(prev).width-g.measureText(last).width
-    for(let pos=1;pos<words.length;pos++){
-     const a=words.slice(0,pos).join('').trim(),b=words.slice(pos).join('').trim()
-     if(!a||!b||/^[，。！？、：；,.!?]/.test(b))continue
-     const wa=g.measureText(a).width,wb=g.measureText(b).width
-     if(Math.max(wa,wb)<=w&&Math.abs(wa-wb)<best){
-      best=Math.abs(wa-wb);out[out.length-2]=a;out[out.length-1]=b
-     }
-    }
-   }
-  }
-  out.forEach((v,i)=>label(v.trim(),x,y+i*finalSize*1.16,finalSize,color,w,weight))
+ const block=(layout,x,top,color)=>{
+  g.font=layout.font;g.fillStyle=color
+  layout.lines.forEach((v,i)=>g.fillText(v,x,Math.round(top+layout.size*.81+i*layout.step)))
  }
  const mono=(s,x,y,size,color,w)=>label(s,x,y,size,color,w,500,'Plex')
+ const signal=style===1,sketch=style===3
+ const x=[64,60,50,62][style],width=[524,680,482,598][style]
  function overlay(){
-  if(style===0) wrap(headline,65,343,518,46,3,ink,500)
-  if(style===3) wrap(headline,62,390,608,56,3,ink,550)
-  if(style===1) wrap(headline,60,530,1090,48,2,'#ffffff',500)
-  if(style===2) wrap(headline,49,330,480,52,4,ink,700)
+  const face=sketch?'italic 690 @ '+book:(signal?'670':'795')+' @ '+sans
+  // Limit name splitting for human-sized words and allow multi-line slugs.
+  g.font=face.replace('@','64px')
+  const widest=Math.max(...units(name).map(v=>g.measureText(v).width))
+  const cap=Math.max(46,Math.floor(width*64/Math.max(1,widest)))
+  const brand=fitBlock(g,name,width,signal?124:174,Math.min(cap,[110,99,96,106][style]),face,1.1)
+  const cjk=/[\u3400-\u9fff]/u.test(headline)
+  const title=fitBlock(g,headline,signal?1076:width,signal?115:Math.min(212,366-brand.h),
+   Math.min(cjk?41:46,Math.max(28,Math.floor(brand.size*.72))),
+   (cjk?'500':'530')+' @ '+sans,cjk?1.38:1.24)
+  if(signal){
+   block(brand,x,91,'#ffffff')
+   block(title,x,577-title.h,'#edf4ff')
+  }else{
+   const gap=sketch?52:34
+   const start=322-(brand.h+gap+title.h)/2
+   block(brand,x,start,'#132431')
+   if(sketch){
+    const end=x+Math.min(width,Math.max(138,g.measureText(brand.lines.at(-1)).width))
+    g.beginPath();g.moveTo(x,start+brand.h+18)
+    g.quadraticCurveTo((x+end)/2,start+brand.h+8,end,start+brand.h+14)
+    g.lineWidth=8;g.lineCap='round';g.strokeStyle=['#ec7856','#42b68c','#9483ed'][variant];g.stroke()
+   }
+   block(title,x,start+brand.h+gap,style===2?'#1e3940':'#354955')
+  }
  }
  g.save()
  if(cache?.has(style)){
@@ -102,7 +160,6 @@ export function paint(c,m,style,headline,variant=0,cache=null){
   }
   g.restore()
   rect(63,61,19,19,'hsl('+hue+',92%,52%)',6);mono(clip(repo,45),96,78,22,ink,490)
-  label(name,57,270,122,'#151619',540,700)
   
   mono(clip(topic,42).toUpperCase(),65,567,21,'#535653',540)
   if(kind==='route'){
@@ -151,8 +208,6 @@ export function paint(c,m,style,headline,variant=0,cache=null){
   g.beginPath();g.moveTo(-55,0);g.lineTo(0,-21);g.lineTo(0,21);g.closePath();g.fillStyle='#ffcc91';g.fill();g.strokeStyle=ink;g.lineWidth=4;g.stroke()
   rough(-56,0,-42,0,7,ink);g.restore()
   mono(clip(repo,46),62,82,23,ink,610)
-  label(name,53,268,116,ink,620,800)
-  rough(62,294,633,284,9,mark)
   
   mono(clip(topic,43).toUpperCase(),63,564,20,ink,600)
  }else if(style===1){
@@ -190,11 +245,13 @@ export function paint(c,m,style,headline,variant=0,cache=null){
    }
   }
   }
+  const shade=g.createLinearGradient(0,115,0,271)
+  shade.addColorStop(0,'#080b20');shade.addColorStop(.6,'#080b20e6');shade.addColorStop(1,'#080b2000')
+  rect(0,0,1200,271,shade)
   mono(clip(repo,55),60,63,21,'#c6cfff',670)
-  label(name,55,183,113,'#fff',660,600)
   mono(clip(topic,30).toUpperCase(),790,63,20,'#d5e9ff',360)
-  const fade=g.createLinearGradient(0,385,0,530);fade.addColorStop(0,'transparent');fade.addColorStop(1,'#080b20')
-  rect(0,385,1200,245,fade)
+  const fade=g.createLinearGradient(0,370,0,470);fade.addColorStop(0,'transparent');fade.addColorStop(1,'#080b20')
+  rect(0,370,1200,260,fade)
   
  }else{
   const pop=(kind==='format'?['#96d6ff','#ffba91','#afeab7']:kind==='wsgi'?['#ffd784','#b6c6ff','#91e2d5']:['#d9fb62','#ffbc64','#84ece9'])[variant]
@@ -202,7 +259,6 @@ export function paint(c,m,style,headline,variant=0,cache=null){
   for(let i=0;i<1200;i+=24)for(let j=0;j<630;j+=24)rect(i,j,2,2,'#18241028')
   rect(48,46,52,52,ink,12);mono('>_',57,79,27,pop,38)
   mono(clip(repo,48),117,80,23,ink,630)
-  label(name,44,245,103,ink,495,800)
   
   mono(clip(topic,36).toUpperCase(),50,570,22,ink,482)
   g.save();g.translate(855,322);g.rotate(-.045)
@@ -242,7 +298,7 @@ export function paint(c,m,style,headline,variant=0,cache=null){
     mono(m.demo[1],-227,144,32,ink,450)
    }else{
     mono(t('FOCUS','用途'),-236,-81,22,'#486051',450)
-    wrap(topic,-236,-16,447,40,2,ink,700)
+    block(fitBlock(g,topic,447,91,38,'700 @ '+sans,1.2),-236,-53,ink)
     rect(-241,75,471,86,pop,10)
     mono(name,-225,130,32,ink,430)
    }

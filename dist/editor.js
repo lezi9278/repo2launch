@@ -346,8 +346,13 @@ export function firstPost({heading,body}){
 export function threadText(v,cn){
  const first=firstPost(v)
  if(!v.reply?.trim())return first
- if(!first)return v.reply
- return [cn?'【1/2 · 首帖】':'[1/2 · First post]',first,'',cn?'【2/2 · 回复】':'[2/2 · Reply]',v.reply].join('\n')
+ const posts=[first,v.reply,...(v.more||[])].filter(s=>s.trim())
+ if(posts.length===1)return posts[0]
+ return posts.map((s,i)=>{
+  const part=(i+1)+'/'+posts.length
+  const label=cn?'【'+part+' · '+(i?'回复':'首帖')+'】':'['+part+' · '+(i?'Reply':'First post')+']'
+  return label+'\n'+s
+ }).join('\n\n')
 }
 export function copyFor(m,tone,platform,angle,mode='auto'){
  if(m.kind==='api-directory')return directoryPost(m,tone,platform,angle,platform===0?'short':mode,weight)
@@ -367,7 +372,7 @@ export function longerPost(v,repo){
  const pattern=url.replaceAll('.', '\\.')
  const bare=new RegExp('^'+pattern+'/?$','i')
  const inline=new RegExp('(?<![\\w/])'+pattern+'/?(?=$|[\\s，。？！；、）)\\]!,]|[.](?=\\s|$))','gi')
- const lines=[firstPost(v),v.reply].filter(Boolean).join('\n\n').split('\n')
+ const lines=[firstPost(v),v.reply,...(v.more||[])].filter(Boolean).join('\n\n').split('\n')
  let standalone=false,seen=false
  const out=[]
  for(const line of lines){

@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://api.deepseek.com https://api.openai.com https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="theme-color" content="#d8f0ff"><meta name="referrer" content="no-referrer">
 <title>Repo2Launch · GitHub launch posts and covers</title>
-<meta name="description" content="Turn a public GitHub repository into editable posts, a cover image and an interactive code map. No sign-in required.">
+<meta name="description" content="Create bilingual posts for a public GitHub project with your own API key or use the basic editor for free.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Repo2Launch · GitHub launch posts and covers">
 <meta property="og:description" content="Turn a public GitHub repository into editable launch posts, a 1200 × 630 cover image and an interactive code map.">
@@ -35,12 +36,15 @@
 <section id="home" aria-labelledby="welcome">
  <div class="landing">
   <h1 id="welcome"><span data-i="Your repo,|一条仓库链接，"></span> <em data-i="ready to share.|一套发布素材。"></em></h1>
-  <p class="subtitle" data-i="Paste a public GitHub link for editable posts, a cover image and a code map. No sign-in needed.|粘贴公开的 GitHub 仓库链接，
-生成中英文文案、分享封面和代码地图。"></p>
+  <p class="subtitle" data-i="Turn a public GitHub project into bilingual posts with your API key, or start without one.|把公开 GitHub 项目写成双语发布稿。可用自己的密钥，也可直接用基础版。"></p>
   <form novalidate>
    <div class="inputwrap"><i data-icon="repo"></i><input id="url" type="text" autocomplete="off" spellcheck="false" inputmode="url" autocapitalize="none" placeholder="https://github.com/owner/repo" aria-describedby="status" required></div>
-   <button id="make" class="primary" type="submit"><span data-i="Create kit|生成发布稿"></span><i data-icon="arrow"></i></button>
+   <button id="make" class="primary" type="submit"><span data-i="Draft with AI|AI 写稿"></span><i data-icon="arrow"></i></button>
   </form>
+  <div class="choice">
+   <button type="button" id="basic" data-i="Basic editor · No key|免密钥写稿"></button>
+   <small data-i="Local drafts, no AI calls.|本地生成，不调用模型。"></small>
+  </div>
   <div id="status" role="status"></div>
   <div class="links">
    <button id="examples" disabled type="button" aria-haspopup="dialog"><i data-icon="mail"></i><span data-i="Try a sample|看看样稿"></span></button>
@@ -65,8 +69,10 @@
    <button id="write" aria-controls="writing" aria-pressed="true" type="button"><i data-icon="pen"></i><span data-i="Posts|文案"></span></button>
    <button id="customize" aria-controls="arttools" aria-pressed="false" type="button"><i data-icon="picture"></i><span data-i="Cover|封面"></span></button>
   </div>
+  <button hidden class="quiet" id="enhance" type="button" aria-haspopup="dialog" data-i="AI drafts|AI 写稿"></button>
   <button id="zip" title="ZIP" class="quiet" type="button"><i data-icon="download"></i><span data-i="Export|导出 ZIP"></span></button>
  </div>
+ <div id="modebar"><span id="modecopy"></span> <button hidden type="button" id="toBasic" data-i="Basic editor|回基础版"></button><span id="storagewarn" hidden data-i="Storage full. Export before leaving.|存储不可用，请先导出。"></span></div>
  <div class="workspace">
   <div id="writing">
   <section class="post letter" aria-label="Post">
@@ -84,17 +90,21 @@
      <button id="angles" type="button" aria-haspopup="dialog"><i data-icon="shuffle"></i><span data-i="Headlines|换个标题"></span></button>
     </div>
    </div>
-   <small id="counthelp" hidden data-i="Each post includes its own text, headline and line breaks. Links count as 23 each. Some punctuation and emoji may count higher here.|逐帖估算，包含各自的标题、正文和换行。每条链接按 23 计，部分标点和表情可能偏高。"></small>
+   <small id="counthelp" hidden data-i="Each post includes its own text, headline and line breaks. Links count as 23 each. Check unusual symbols in X.|逐帖估算，包含各自的标题、正文和换行。每条链接按 23 计，特殊符号请在 X 确认。"></small>
    <div id="message" tabindex="0" role="region" aria-labelledby="destination">
    <div id="needs" hidden>
     <h2 data-i="What does this project do?|这个项目能做什么？"></h2>
-    <p data-i="The repository has too little information for a draft. Add one sentence to get started.|公开资料还不够写稿。补充一句项目用途，就能生成初稿。"></p>
+    <p data-i="Missing a clear purpose or concrete use. Describe what it is, how to use it and any limits.|缺少明确用途或可核实的用法。请补充这是什么、怎么用和必要限制。"></p>
     <button type="button" class="quiet pitch-open" aria-haspopup="dialog" aria-controls="prompt"><i data-icon="pen"></i><span data-i="Describe the project|补充项目定位"></span></button>
    </div>
    <div id="channelnote" class="channelnote" hidden>
     <small id="channelnotetext"></small>
     <button id="switchout" type="button" data-i="Switch to English|切换英文稿"></button>
    </div>
+   <details id="fullcopy" hidden>
+    <summary></summary>
+    <p></p>
+   </details>
    <div id="firstlabel" class="postlabel" hidden><span data-i="1 / 2 · First post|1 / 2 · 首帖"></span>
     <button id="jump" type="button"><span data-i="Reply & thread|说明帖与串帖"></span><i data-icon="down"></i></button>
    </div>
@@ -110,13 +120,14 @@
      <strong id="replytotal" aria-live="polite"></strong>
      <button id="copyreply" class="quiet" type="button"><i data-icon="copy"></i><span data-i="Copy reply|复制说明帖"></span></button>
     </div>
+    <div id="continuations"></div>
     <div class="row allposts">
-     <small id="multihelp" data-i="Post separately without labels.|分两条发，去掉标记。"></small>
-     <button id="copythread" type="button" aria-describedby="multihelp" data-i="Copy both|复制全部"></button>
+     <small id="multihelp" data-i="Post separately without labels.|逐条发布，去掉标记。"></small>
+     <button id="copythread" type="button" aria-describedby="multihelp" data-i="Copy thread|复制全部"></button>
     </div>
     <div class="row longpost">
-     <small id="longhelp" data-i="Requires an X subscription with longer posts.|需支持长帖的 X 订阅"></small>
-     <button id="copylong" type="button" aria-describedby="longhelp longwarn" data-i="Copy as a longer post|复制为 X 长帖"></button>
+     <small id="longhelp" data-i="Longer posts may require a subscription.|超出 280 权重需有长帖权限。"></small>
+     <button id="copylong" type="button" aria-describedby="longhelp longwarn" data-i="Combine posts|合并复制"></button>
     </div>
     <small id="longwarn" class="warn" role="status" hidden></small>
    </div>
@@ -170,6 +181,23 @@
  <footer data-i="Rule-based drafts. Check the sources before posting. Drafts stay in this tab; download the kit before closing.|文案由规则生成，发布前请核对原文。草稿保存在当前标签页，关闭前记得打包下载。"></footer>
 </article>
 </main>
+<dialog id="review" aria-labelledby="aihead">
+ <div class="row"><h2 id="aihead" data-i="AI draft|AI 写稿"></h2><button class="close" type="button"><i data-icon="close"></i></button></div>
+ <label for="provider" data-i="Provider and model|服务商与模型"></label>
+ <select id="provider"></select>
+ <button id="compare" class="primary" type="button" hidden></button>
+ <div id="request" hidden>
+  <div id="tokens" aria-live="polite"></div>
+  <div class="keyrow">
+   <label class="sr" for="onekey" data-i="API key|API 密钥"></label>
+   <input id="onekey" disabled type="password" maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="outbound">
+   <button type="button" id="forgetkey" class="quiet" data-i="Clear|清空"></button>
+  </div>
+  <p id="outbound"></p>
+  <button type="button" id="generate" aria-describedby="outbound" class="primary" disabled data-i="Authorize once and generate|授权一次并生成双语稿"></button>
+ </div>
+ <p role="status" id="notice"></p>
+</dialog>
 <dialog id="prompt" aria-labelledby="pitchhead" aria-describedby="pitchhint">
  <div class="row"><h2 id="pitchhead" data-i="Project description|项目定位"></h2><button class="close" type="button"><i data-icon="close"></i></button></div>
  <div id="promptdone" class="row" hidden>
@@ -196,12 +224,12 @@
  </div></div>
  <label for="length" data-i="Post length|正文篇幅"></label>
  <select id="length" aria-describedby="lengthHint"><option value="auto" data-i="Match the channel|按发布渠道调整"></option><option value="short" data-i="Brief|精简版"></option><option value="detail" data-i="Detailed|详细版"></option></select>
- <small id="lengthHint" data-i="On X, Brief gives one post. Other lengths add a reply when supported.|X 精简版为单帖，其他篇幅在资料充分时附说明帖。即刻始终用短稿。"></small>
+ <small id="lengthHint" data-i="On X, Brief gives one post. Other lengths may add replies.|X 精简版为单帖，其他篇幅在资料充分时附续帖。即刻始终用短稿。"></small>
  <label class="motion"><input type="checkbox" id="reduce"><span data-i="Reduce motion|减少动态效果"></span></label>
  <details class="tokendetails">
-  <summary><span id="tokenlabel" data-i="GitHub API token (optional)|GitHub 访问令牌（可选，防限流）"></span><i data-icon="down"></i></summary>
+  <summary><span id="tokenlabel" data-i="GitHub API token (optional)|GitHub 访问令牌（可选）"></span><i data-icon="down"></i></summary>
   <input id="ghtoken" aria-labelledby="tokenlabel" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_... / ghp_...">
-  <small data-i="Kept in this tab only. Raises GitHub’s 60/hr anonymous rate limit.|仅保存在当前标签页，关闭即清除，可解除每小时 60 次匿名限流。"></small>
+  <small data-i="Only for GitHub API reads, including AI drafting. Kept in this tab until reload. Use public read-only access.|仅用于 GitHub API 读取（含 AI 取材），不发送给模型。本页内存暂存，刷新清除。建议只授权公开仓库只读。"></small>
  </details>
  <small data-i="Preferences are saved on this device. Active drafts stay in this tab across reloads.|本机记住偏好设置；当前草稿与手改内容保存在本标签页，刷新不会丢失。"></small>
  </div>
@@ -212,9 +240,10 @@
  <div id="samples"></div>
 </dialog>
 <dialog id="help" aria-labelledby="guide"><div class="row"><h2 id="guide" data-i="How it works|海岸邮局使用说明"></h2><button class="close" type="button"><i data-icon="close"></i></button></div>
- <p data-i="Paste a public GitHub repository URL or owner/repo shorthand. We read repository metadata, up to 64 KiB of README and 1,000 root entries. No code execution, AI service or automatic posting.|粘贴公开仓库链接、子目录链接或 作者/仓库名 即可。浏览器读取仓库公开元数据、README 前 64 KiB 和最多 1,000 条根目录记录。不运行仓库代码，不调用 AI 服务，也不会替你发帖。"></p>
+ <p data-i="AI drafting uses the public repository name, README and any linked SAFETY.md excerpts. Check the result against the originals. Only authorize a provider you can use in your region.|AI 写稿使用公开仓库名、README 及其引用的 SAFETY.md 摘录。仅授权所在地区可用的服务商，发布前请对照原文核实。"></p>
+ <p data-i="Paste a public GitHub repository URL or owner/repo shorthand. We read repository metadata, up to 64 KiB of README and 1,000 root entries. Basic mode runs no repository code, makes no AI calls and never posts automatically.|粘贴公开仓库链接、子目录链接或 作者/仓库名 即可。浏览器读取仓库公开元数据、README 前 64 KiB 和最多 1,000 条根目录记录。基础模式不运行仓库代码，不调用 AI 服务，也不会替你发帖。"></p>
  <p data-i="Editorial rules match source text to a story and illustration. Review the excerpts under Sources. Opening a folder requests its contents from GitHub. Add an optional token in Settings if anonymous requests are rate-limited.|编辑规则根据原文和仓库简介选择角度与示意图，点「文案依据」可以核对。展开文件夹会访问 GitHub，遇到匿名限流时可在设置里填入临时令牌。"></p>
- <p data-i="Pick your writing language or post length in Settings. Edit the headline and body directly. On X, copy each post separately, combine the thread into one longer post, or open the composer directly. Download the kit to keep your cover, selected drafts for each channel and source notes.|在设置里换语言和篇幅，点标题或正文直接改稿。X 串帖可逐条复制、合成长帖或一键打开编辑框。打包下载包含封面、每个渠道选中的稿件和原文摘录。"></p>
+ <p data-i="Pick your writing language or post length in Settings. Edit the headline and body directly. On X, check each post against the 280-unit limit. Download the kit to keep your cover, selected drafts for each channel and source notes.|在设置里换语言和篇幅，点标题或正文直接改稿。X 串帖可逐条复制，请逐帖核对 280 权重限制。打包下载包含封面、每个渠道选中的稿件和原文摘录。"></p>
 </dialog>
 <dialog id="ideas" aria-labelledby="ideahead"><div class="row"><h2 id="ideahead" data-i="Choose a headline|选一个切入点"></h2><button class="close" type="button"><i data-icon="close"></i></button></div>
  <p data-i="Each version keeps your edits. The kit includes your selected version.|每一版都单独保留修改。打包时使用当前选中的版本。"></p><div id="hooks"></div>
@@ -225,7 +254,7 @@
  <h3 data-i="Editorial judgment|编辑判断"></h3><p id="pain"></p>
  <div id="metaevidence" hidden></div>
  <div id="release" hidden></div>
- <h3 data-i="README excerpts|README 原文摘录"></h3><div id="evidence"></div>
+ <p id="sourceWarning"></p><h3 data-i="Reference excerpts|原稿参考资料"></h3><div id="evidence"></div>
  <a id="github" target="_blank" rel="noopener noreferrer" data-i="Read on GitHub ↗|去 GitHub 核对 ↗"></a>
 </dialog>
 <dialog id="map" aria-labelledby="maphead"><div class="row"><h2 id="maphead" data-i="Code map|代码地图"></h2><button class="close" type="button"><i data-icon="close"></i></button></div>

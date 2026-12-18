@@ -1,7 +1,10 @@
+import {enhancedWeight,publishable,xReady} from './drafts.js'
+import {packAI,restoreAI,basicOnly,coverage,enhanced,enhancedEdits,enhancedPost,setupEnhancement} from './enhance.js'
 import {latestRelease,releaseLine} from './release.js'
 import {paint} from './cover.js'
 import {analyze,studioCopy,firstPost,threadText,longerPost,headlines,order,networks,weight,lengthKey} from './editor.js'
 import {parseInput,importRepo,chineseReadme,getToken,setToken} from './github.js'
+import {importRepo as importSnapshot,bindImport,readError} from './snapshot.js'
 import {mapTree} from './map.js'
 import {localize,message,labels} from './lang.js'
 import {bundle,pngBytes} from './bundle.js'
@@ -24,12 +27,15 @@ function buttons(id,items,fn){
  })
 }
 const session=()=>globalThis.window?.sessionStorage??globalThis.sessionStorage
-const sessionKey='repo2launch.session.v1',recentKey='repo2launch.recent.v1'
+const sessionKey='repo2launch.r4.current',draftKey=(repo,sample=false)=>'repo2launch.r4.'+(sample?'example:':'draft:')+repo.toLowerCase(),recentKey='repo2launch.recent.v1'
 function formatStars(n){
  if(!Number.isInteger(n)||n<0)return ''
  return '★ '+(n>=1000?(n/1000).toFixed(n>=10000?1:1).replace(/\.0$/,'')+'k':String(n))
 }
 function brief(){
+ const on=Boolean(enhanced(data))
+ put($('#audience').previousElementSibling,on?t('Additional details','项目细节'):t('Who might use this','可能适合'))
+ put($('#pain').previousElementSibling,on?t('Limitations','使用限制'):t('Editorial judgment','编辑判断'))
  for(const field of ['audience','pain','feature'])put($('#'+field),model[field]||t('Needs a description','请补充项目定位'))
  const metaBox=$('#metaevidence')
  if(metaBox){
@@ -52,7 +58,7 @@ function brief(){
  }
  const evidence=$('#evidence');evidence.replaceChildren()
  if(model.note)add(evidence,'strong',t('Your positioning, not a README claim','定位由你补充，未经过 README 核验'))
- for(const s of model.evidence)add(evidence,'p',s)
+ for(const s of model.evidence)if(!model.note||!s.includes(model.note))add(evidence,'p',s)
  if(!model.evidence.length)add(evidence,'p',t('No reliable README excerpt.','未找到可靠的 README 介绍。'))
  if(model.kind==='route'&&data.repo.toLowerCase()==='expressjs/express'){
   const doc=add(evidence,'a',t('Illustrative flow · Express guide','流程示意 · Express 指南'))
@@ -72,7 +78,7 @@ function brief(){
  $('#github').href='https://github.com/'+data.repo+'#readme'
 }
 function consent(){
- return !dirty||window.confirm(t('Another kit will clear your edits in both languages. Continue?','加载另一个发布包会清空中英文编辑，确定继续吗？'))
+ return !dirty||window.confirm(t('Leave the current edits and switch projects?','要离开当前手稿并切换项目吗？'))
 }
 const sampleDirs={
  prettier:['.github','.vscode','.yarn','benchmarks','bin','changelog_unreleased','docs','packages','scripts','src','tests','types','vendors','website'],
@@ -103,12 +109,15 @@ function unpackState(st){
 function saveSession(){
  if(!data)return
  try{
-  session()?.setItem(sessionKey,JSON.stringify({
+  session().setItem(draftKey(data.repo,data.sample),JSON.stringify({
+   ai:packAI(data),artDirty:data.artDirty,
    repo:data.repo,entries:data.entries,raw:data.raw,rawZh:data.rawZh||'',sample:data.sample,
    release:data.release||null,meta:data.meta||null,dirty,cover:data.cover,home:!$('#home').hidden,
    zh:packState(data.zh),en:packState(data.en)
   }))
- }catch{}
+  session().setItem(sessionKey,JSON.stringify({repo:data.repo,sample:data.sample}))
+  $('#storagewarn').hidden=true
+ }catch{$('#storagewarn').hidden=false}
 }
 function readRecent(){
  try{
@@ -141,6 +150,7 @@ function motion(){
  if(document.body.classList.toggle('paused',mm.matches||prefs.reduce))resetGull()
 }
 mm.onchange=motion
+const continuations=()=>[...all('#continuations textarea')]
 const reply=$('#reply'),thread=$('#thread'),meter=$('#meter')
 function switchView(cover){
  data.cover=cover
@@ -205,13 +215,13 @@ function stamp(){
 }
 all('.stamps button').forEach((b,i)=>b.onclick=()=>{state.checked[i]=!state.checked[i];stamp();saveSession()})
 function artChange(full=false){
- state.checked[0]=false;stamp();draw(full);saveSession()
+ dirty=data.artDirty=true;state.checked[0]=false;stamp();draw(full);saveSession()
 }
 $('#auto').onclick=()=>{state.style=model.style;artChange()}
 $('#remix').onclick=()=>{state.variant=(state.variant+1)%3;artChange(true);toast(t('Colors changed','已换配色'))}
 $('#shuffle').onclick=()=>{state.angle=(state.angle+1)%3;headline.value=state.lines[state.angle];artChange()}
 headline.oninput=()=>{
- dirty=true;state.lines[state.angle]=headline.value;state.checked[0]=false;saveSession();cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>artChange())
+ dirty=data.artDirty=true;state.lines[state.angle]=headline.value;state.checked[0]=false;saveSession();cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>artChange())
 }
 function coverLine(){
  return state.lines[state.angle]?.trim()||model.titles[state.angle]
@@ -249,10 +259,19 @@ $('#settings').onclick=()=>{
  if($('#ghtoken'))$('#ghtoken').value=getToken()
  $('#reduce').checked=prefs.reduce;settingPreview();pop('#prefs')
 }
+$('#prefs').addEventListener('close',()=>{$('#ghtoken').value=''})
+window.addEventListener('pagehide',()=>{$('#ghtoken').value=''})
 $('#language').onchange=settingPreview
 $('#confirm').onclick=()=>{
+ const token=$('#ghtoken')
+ if(!setToken(token.value)){
+  token.closest('details').open=true
+  token.setCustomValidity(message('token',zh));token.reportValidity();token.setCustomValidity('')
+  return
+ }
+ token.value=''
  prefs={length:$('#length').value,lang:$('#language').value,output:$('#output').value,tone:prefs.tone,reduce:$('#reduce').checked}
- if($('#ghtoken'))setToken($('#ghtoken').value)
+
  let local=true
  try{localStorage.setItem(prefKey,JSON.stringify(prefs))}catch{local=false}
  $('#prefs').close();sync();saveSession()
@@ -261,20 +280,38 @@ $('#confirm').onclick=()=>{
 function sync(){
  zh=prefs.lang==='zh';cn=prefs.output==='auto'?zh:prefs.output==='zh';tone=prefs.tone
  localize(zh);motion();renderRecent()
- if(error)put(status,message(error,zh))
+ if(error)put(status,readError(error,t)||message(error.message||error,zh))
  if(busy)put($('#make span'),t('Reading…','读取中…'))
  if(data){render();put($('#resume span'),t('Back to ','返回 ')+data.repo)}
 }
 function key(i,k=state.selected[i]){return [i,tone,k,lengthKey(i,prefs.length)].join('/')}
-function fields(i,k=state.selected[i]){return state.edits.get(key(i,k))??studioCopy(model,tone,i,k,prefs.length)}
+function edits(){return enhanced(data)?.[cn?'zh':'en']??state.edits}
+function fields(i,k=state.selected[i]){
+ const saved=edits().get(key(i,k))
+ if(saved)return saved
+ if(enhanced(data)){
+  const post=enhancedPost(data,cn,i,prefs.length)
+  if(post.blocked==='R-X'||post.blocked==='R-LAYOUT'){
+   // Let the author edit a too-long channel without changing any other one.
+   // Copy and ZIP still require publishable() on the actual edited fields.
+   const book=enhanced(data).book,lang=cn?'zh':'en'
+   return {heading:book.channels[i][lang],body:[...book.facts.map(f=>f[lang]).filter(Boolean),'https://github.com/'+data.repo].join('\n\n')}
+  }
+  return post
+ }
+ if(model.note)return {heading:model.name,body:model.note+'\n\nhttps://github.com/'+data.repo}
+ return studioCopy(model,tone,i,k,prefs.length)
+}
 function current(i){
- const text=firstPost(fields(i))
+ const v=fields(i)
+ if(v.blocked)return ''
+ const text=firstPost(v)
  return i===2&&text?model.name+'\n\n'+text:text
 }
 function size(){
  if($('article').hidden||$('#writing').hidden)return
  const scroll=$('#message').scrollTop
- for(const e of thread.hidden?[title,edit]:[title,edit,reply]){
+ for(const e of thread.hidden?[title,edit]:[title,edit,reply,...continuations()]){
   e.style.height='auto'
   e.style.height=Math.ceil(e.scrollHeight+2)+'px'
  }
@@ -309,7 +346,7 @@ function updateLaunchLink(s){
  const link=$('#launchlink')
  if(!link)return
  const ch=state.channel
- if(model.needs||!s.trim()||![0,1].includes(ch)){link.hidden=true;return}
+ if(enhanced(data)||ch===0&&!publishable(fields(0),0)||model.needs||!s.trim()||![0,1].includes(ch)){link.hidden=true;return}
  link.hidden=false
  if(ch===0){
   link.href='https://x.com/intent/post?text='+encodeURIComponent(s)
@@ -320,22 +357,30 @@ function updateLaunchLink(s){
  }
 }
 function count(){
- const x=state.channel===0,s=current(state.channel),n=x?weight(s):[...s].length
- const show=x&&!model.needs
+ const measure=enhanced(data)?enhancedWeight:weight
+ const x=state.channel===0,s=current(state.channel),n=x?measure(s):[...s].length
+ const blocked=fields(state.channel).blocked
+ const show=x&&!model.needs&&!blocked
  meter.hidden=!show
  $('#count').hidden=show
  if(show){
   const estimate=k=>k+'/280'+(k>280?t(' · Over',' · 超限'):'')
   put($('#total'),estimate(n))
   if(!thread.hidden){
-   const k=weight(reply.value)
+   const k=measure(reply.value)
    put($('#replytotal'),estimate(k))
    $('#replytotal').classList.toggle('warn',k>280)
-   $('#copyreply').disabled=!reply.value.trim()
-   $('#copythread').disabled=!s.trim()||!reply.value.trim()
+   const invalid=el=>!xReady(el.value)
+   $('#copyreply').disabled=invalid(reply)
+   for(const el of continuations()){
+    const k=measure(el.value),total=el.nextElementSibling.querySelector('strong')
+    put(total,estimate(k));total.classList.toggle('warn',k>280)
+    el.nextElementSibling.querySelector('button').disabled=invalid(el)
+   }
+   $('#copythread').disabled=!xReady(s)||[reply,...continuations()].some(invalid)
    const merged=longerPost(fields(0),model.repo)
    $('#copylong').disabled=!merged
-   const length=weight(merged),warning=$('#longwarn')
+   const length=measure(merged),warning=$('#longwarn')
    warning.hidden=length<=4000
    put(warning,warning.hidden?'':length+t(' estimated. Check the limit in X before posting.',' 字符（估算），请先在 X 核对长帖上限。'))
   }
@@ -345,14 +390,52 @@ function count(){
   help(false)
   put($('#count'),model.needs?t('Description needed','待补充定位'):n+t(' characters',' 字'))
  }
- $('#copy').disabled=!s.trim()
- if($('#resetdraft'))$('#resetdraft').hidden=!state.edits.has(key(state.channel))
+ $('#copy').disabled=!s.trim()||Boolean(x&&!xReady(s))
+ if((enhanced(data)||x)&&!blocked&&!publishable(fields(state.channel),state.channel)){
+  if(!x)put($('#count'),t('Invalid or over limit · skipped in ZIP','内容不完整或超限，ZIP 将跳过'))
+  if(!x||n>280||!s.trim()||!fields(state.channel).heading.trim()||!fields(state.channel).body.trim())$('#copy').disabled=true
+  if(x){$('#copythread').disabled=true;$('#copylong').disabled=true}
+ }
+ if(blocked)put($('#count'),networks[state.channel]+t(' unavailable',' 暂无可用短稿'))
+ if($('#resetdraft'))$('#resetdraft').hidden=!edits().has(key(state.channel))
+ const manual=edits().has(key(state.channel))||!!model.note
+ if(!enhanced(data))put($('#basis'),manual?t('User text','手写稿'):model.needs?t('Needs description','待补充定位'):model.verified?t('Rule match','规则精编'):t('Excerpt draft','原文摘录'))
+ const warn=t('User text · unverified. Sources refer to the original only.','手写内容未经核实，来源只对应原稿。')
+ put($('#sourceWarning'),manual||data.artDirty?warn:'')
+ put($('#modecopy'),manual?warn:enhanced(data)?[model.notice,t('AI draft · Review before posting','AI 草稿 · 发布前请核对')].filter(Boolean).join(' · '):t('Basic · Local draft','基础版 · 本地生成'))
+ $('#toBasic').hidden=!enhanced(data)
  updateLaunchLink(s)
 }
 function compose(){
  const ch=state.channel,v=fields(ch)
  const pair=ch===0&&v.reply!==undefined
+ const details=$('#fullcopy')
+ details.hidden=!v.full;details.open=Boolean(v.blocked)
+ const issue=v.blocked==='R-FORMAT'?t('Layout unavailable.','本渠道排版失败。'):v.blocked==='R-X'?(prefs.length==='short'?
+  t('One post cannot fit the purpose, feature and limits.','单帖放不下用途、功能和限制。'):
+  t('A complete statement cannot fit in an X post.','完整表述无法安全放进 280 权重的帖子。')):
+  t('Essential facts exceed this channel’s limit.','关键事实超出本渠道篇幅。')
+ put(details.querySelector('summary'),v.blocked?
+  networks[ch]+t(' · Full draft for review only. ',' · 长稿仅供查看。')+issue+t(' Copy disabled. ZIP skips this channel.',' 不可一键复制或发布，ZIP 跳过此渠道。'):
+  t('Shortened for this channel · View full draft','当前为精简稿 · 展开完整稿'))
+ put(details.querySelector('p'),v.full||'')
+ $('#draft').hidden=Boolean(v.blocked||model.needs)
  thread.hidden=$('#firstlabel').hidden=!pair
+ const extra=$('#continuations'),more=v.more||[],num=more.length+2
+ extra.replaceChildren()
+ put($('#firstlabel span'),'1 / '+num+t(' · First post',' · 首帖'))
+ put($('#thread label'),'2 / '+num+t(' · Reply',' · 说明帖'))
+ more.forEach((s,i)=>{
+  const label=add(extra,'label',(i+3)+' / '+num+t(' · Reply',' · 续帖'))
+  const el=add(extra,'textarea'),row=add(extra,'div')
+  label.className='postlabel';label.htmlFor=el.id='part'+(i+3)
+  el.rows=1;el.value=s;el.lang=cn?'zh-CN':'en';el.oninput=reply.oninput
+  row.className='row'
+  const total=add(row,'strong'),button=add(row,'button',t('Copy reply','复制续帖'))
+  total.id=el.id+'count';el.setAttribute('aria-describedby',total.id)
+  button.className='quiet';button.type='button'
+  button.onclick=()=>copy(el.value,t('Reply copied','已复制续帖'))
+ })
  edit.rows=pair?1:2
  reply.value=pair?v.reply:''
  reply.lang=cn?'zh-CN':'en'
@@ -367,17 +450,17 @@ function compose(){
  $('#message').scrollTop=0
  const cnote=$('#channelnote')
  if(cnote){
-  const enCommunity=cn&&(ch===1||ch===2)&&!model.needs
+  const enCommunity=cn&&(ch===1||ch===2)&&!model.needs&&(!enhanced(data)||enhanced(data).book.facts.some(f=>f.en))
   cnote.hidden=!enCommunity
   if(enCommunity)put($('#channelnotetext'),t(networks[ch]+' posts are usually written in English; showing Chinese draft.',networks[ch]+' 以英文读者为主，当前为中文稿。'))
  }
- $('#product').hidden=ch!==2;put($('#product'),model.name);title.value=v.heading;edit.value=v.body;title.readOnly=edit.readOnly=model.needs
+ $('#product').hidden=ch!==2;put($('#product'),model.name);title.value=v.heading;edit.value=v.body;title.readOnly=edit.readOnly=Boolean(model.needs)
  title.placeholder=model.needs?t('One detail is missing','还差一点信息'):t('Write a headline','写一个标题')
  edit.placeholder=model.needs?t('Add a description above to generate drafts.','请在上方补充一句具体用途。'):t('Write your post','写点正文')
- if(!model.needs&&ch===0&&model.kind==='general'&&!v.body&&!state.edits.has(key(ch))){
+ if(!model.needs&&ch===0&&model.kind==='general'&&!v.body&&!edits().has(key(ch))){
   edit.placeholder=t('The full description exceeds the X limit. Add a shorter line above or write here.','原文超过 X 上限。请在上方补充一句简短用途，或直接在这里写。')
  }
- $('#angles').disabled=model.needs
+ $('#angles').disabled=model.needs||Boolean(enhanced(data)||model.note)
  count();size()
 }
 $('#switchout').onclick=()=>{
@@ -390,15 +473,20 @@ $('#switchout').onclick=()=>{
  toast(t('Switched writing language to English','已切换为英文稿'))
 }
 $('#resetdraft').onclick=()=>{
- state.edits.delete(key(state.channel))
- dirty=Boolean(data.zh?.edits.size||data.en?.edits.size||data.zh?.note||data.en?.note)
+ edits().delete(key(state.channel))
+ dirty=Boolean(data.artDirty||enhancedEdits(data)||data.zh?.edits.size||data.en?.edits.size||data.zh?.note||data.en?.note)
  compose();saveSession()
  toast(t('Restored default draft','已恢复默认初稿'))
 }
 for(const el of [title,edit,reply])el.oninput=()=>{
  const draft={heading:title.value,body:edit.value}
- if(!thread.hidden)draft.reply=reply.value
- dirty=true;state.edits.set(key(state.channel),draft)
+ const previous=fields(state.channel)
+ $('#fullcopy').hidden=true
+ if(!thread.hidden){
+  draft.reply=reply.value
+  if(previous.more)draft.more=continuations().map(el=>el.value)
+ }
+ dirty=true;edits().set(key(state.channel),draft)
  state.checked[1]=false;stamp();count();size();saveSession()
 }
 function chooseChannel(channel){
@@ -441,7 +529,7 @@ $('#angles').onclick=()=>{
 }
 $('#copy').onclick=()=>copy(current(state.channel),thread.hidden?t('Headline and post copied','标题和正文已复制'):t('First post copied','已复制首帖'))
 $('#copyreply').onclick=()=>copy(reply.value,t('Reply copied','已复制说明帖'))
-$('#copythread').onclick=()=>copy(threadText(fields(0),cn),t('Two posts copied. Paste separately.','已复制两条，请分开发。'))
+$('#copythread').onclick=()=>copy(threadText(fields(0),cn),t('Thread copied. Paste separately.','已复制串帖，请逐条发。'))
 $('#copylong').onclick=()=>copy(longerPost(fields(0),model.repo),t('Copied as one longer post','已合并复制为一条长帖'))
 async function copy(s,message){
  try{
@@ -465,17 +553,25 @@ function download(bytes,type,name){
 async function exportCover(kit){
  const button=$(kit?'#zip':'#save')
  try{
-  const project=model,{style,variant}=state,line=coverLine()
+  const manual=order(cn).filter(i=>edits().has(key(i))).map(i=>networks[i])
+  const project={...model,manual,artDirty:data.artDirty}
+  if(manual.length){
+   delete project.fullDraft
+   if(enhanced(data)){
+    project.evidence=[project.evidence[0],...enhanced(data).book.facts.map(f=>(f.source?f.source+' · '+f.quote:(cn?'出处待核对':'Source not located')))]
+   }
+  }
+  const {style,variant}=state,line=coverLine()
   const filename=kit?baseName()+'-kit.zip':button.dataset.filename
   const checked=[...state.checked]
-  const posts=kit?networks.map((_,i)=>order(cn).includes(i)?(i===0?threadText(fields(0),cn):current(i)):''):null
+  const posts=kit?networks.map((_,i)=>order(cn).includes(i)&&(!model.needs&&(i!==0&&!enhanced(data)||publishable(fields(i),i)))?(i===0?threadText(fields(0),cn):current(i)):''):null
   if(fontWait){
    button.disabled=true
    toast(t('Preparing the cover…','正在准备封面…'))
    await fontWait
   }
   let canvas=card
-  if(project===model&&style===state.style&&variant===state.variant&&line===coverLine()){
+  if(project.repo===model.repo&&project.zh===model.zh&&style===state.style&&variant===state.variant&&line===coverLine()){
    cancelAnimationFrame(frame);draw()
   }else{
    canvas=document.createElement('canvas')
@@ -485,7 +581,7 @@ async function exportCover(kit){
   const uri=canvas.toDataURL('image/png')
   if(kit){
    download(bundle(uri,posts,project,checked,line),'application/zip',filename)
-   toast(project.needs?t('Cover and notes only. No drafts yet.','已打包封面和手记，暂缺文案。'):t('ZIP sent to downloads','已发起 ZIP 下载'))
+   toast(project.kind==='readme'&&order(project.zh).some(i=>!posts[i])?t('ZIP skips unavailable or over-limit drafts','ZIP 已跳过不可用或超限稿件'):project.needs?t('Cover and notes only. No drafts yet.','已打包封面和手记，暂缺文案。'):t('ZIP sent to downloads','已发起 ZIP 下载'))
   }else{
    download(pngBytes(uri),'image/png',filename)
    toast(t('PNG sent to downloads','已发起 PNG 下载'))
@@ -498,12 +594,39 @@ $('#save').onclick=()=>exportCover(false)
 $('#zip').onclick=()=>exportCover(true)
 function render(){
  cancelAnimationFrame(frame)
+ const activeBook=enhanced(data)?.book
+ cn=prefs.output==='auto'?zh:prefs.output==='zh'
+ // If the provider supplied a single language, show that actual draft.
+ // Never put a translation label on a fallback or change stored preferences.
+ if(activeBook&&!activeBook.facts.some(f=>f[cn?'zh':'en']))cn=!cn
  const id=cn?'zh':'en'
  state=data[id]??={lines:null,angle:0,style:null,variant:0,selected:networks.map(()=>0),edits:new Map(),checked:[false,false,false],note:'',pitch:'',editingPitch:false,channel:order(cn)[0],lastTone:tone}
  if(!order(cn).includes(state.channel))state.channel=order(cn)[0]
  const activeRaw=(cn&&data.rawZh)?data.rawZh:data.raw
- model=analyze(data.repo,data.entries.map(x=>x.name),activeRaw,cn,state.note,data.meta)
- model.release=data.release
+ const ai=enhanced(data)
+ if(ai){
+  const lang=cn?'zh':'en',facts=ai.book.facts.filter(f=>f[lang]),main=facts[0],use=facts.find(f=>f.kind==='feature')
+  const r=ai.book.review
+  const note=[r?.partial?t('Incomplete translation','译文不全'):'',
+   r?.unlocated?t('Some sources need review','部分出处待核对'):'',
+   r?.skipped?.length?t('Some sections were unreadable','部分段落未能读取'):''].filter(Boolean).join(' · ')
+  const materialNote=[cn?'AI 草稿，事实与译文待核对。':'AI draft. Check facts and translations.',note,coverage(ai.packet,(en,zh)=>cn?zh:en)].filter(Boolean).join('\n')
+  const name=data.repo.split('/')[1]
+  model={repo:data.repo,name,notice:note,zh:cn,kind:'readme',style:0,topic:'README',feature:main[lang],
+   audience:use?.[lang]||t('No additional details.','暂无更多细节。'),pain:facts.filter(f=>f.kind==='limit').map(f=>f[lang]).join('\n')||t('Check against the original.','请核对原文。'),
+   titles:[main.brief?.[lang]||main[lang],main[lang],use?.brief?.[lang]||use?.[lang]||name],
+   fullDraft:[ai.book.article?ai.book.channels[0][lang]:data.repo,...facts.map(f=>f[lang]),'https://github.com/'+data.repo,materialNote].join('\n\n'),
+   evidence:[materialNote,...facts.map(f=>(f.source?f.source+' · '+f.quote:(cn?'出处待核对':'Source not located'))+' → '+f[lang]+(f.brief?(cn?' · 短句 ':' · Short ')+f.brief[lang]:''))]}
+  // Keep generated cover text out of the free editor and its persisted state.
+  state=ai[lang+'View']??={...state,checked:[false,false,false],lines:null,style:null,angle:0,selected:networks.map(()=>0),edits:new Map()}
+  if(!order(cn).includes(state.channel))state.channel=order(cn)[0]
+  const available=ai.book.usable?.[lang+(prefs.length==='short'?'short':'detail')]
+  if(available&&!available.includes(state.channel)&&!edits().has(key(state.channel)))state.channel=available[0]
+ }else{
+  model=analyze(data.repo,data.entries.map(x=>x.name),activeRaw,cn,state.note,data.meta)
+  model.release=data.release
+  if(model.note)model.titles=[model.note,model.name,model.name]
+ }
  if(state.lastTone!==tone||state.lastLength!==prefs.length){state.lastLength=prefs.length;state.checked[1]=false;state.lastTone=tone}
  state.style??=model.style;state.lines??=[...model.titles]
  for(const el of [edit,title,headline,$('#hooks'),card,$('#pitch')])el.lang=cn?'zh-CN':'en'
@@ -511,12 +634,16 @@ function render(){
  $('#title').replaceChildren()
  add($('#title'),'span',owner+'/')
  $('#title').append(slug);$('#title').title=data.repo;$('#title').setAttribute('aria-label',data.repo)
- put($('#source'),data.sample?t('Saved sample','内置样稿'):t('Live GitHub','实时读取'))
+ const footer=$('article footer')
+ if(footer)put(footer,ai?t('Check sources. Edits stay in this tab across reloads. Export before closing.','请复核来源。本标签页刷新可恢复手稿，关闭前请导出。'):footer.dataset.i.split('|')[Number(zh)])
+ put($('#source'),data.restored?t('Snapshot','资料快照'):data.sample?t('Saved sample','内置样稿'):t('Live GitHub','实时读取'))
  const basis=$('#basis')
  if(basis){
   basis.className='badge'+(model.needs?' warn':model.verified?'':' general')
   put(basis,model.needs?t('Needs description','待补充定位'):model.note?t('Custom note','自定义定位'):model.verified?t('Rule match','规则精编'):t('Excerpt draft','原文摘录'))
  }
+ if(ai)put(basis,ai.name)
+ if(ai&&(ai.packet.unavailable.length||ai.packet.documents.some(d=>d.partial||d.masked)))put(basis,basis.textContent+t(' · Partial or masked',' · 部分或已遮盖'))
  const rmeta=$('#repometa')
  if(rmeta){
   const meta=data.meta
@@ -538,7 +665,7 @@ const sheet=$('#prompt'),pitch=$('#pitch')
 let opener=null
 function updatePitch(){
  // v18's specialized templates do not consume a user description.
- const supported=model.kind==='general'
+ const supported=!enhanced(data)&&model.kind==='general'
  const viewing=Boolean(state.note)&&!state.editingPitch
  const label=model.needs?t('Add intro','补充定位'):state.note?t('Edit intro','修改定位'):
   state.pitch?.trim()?t('Resume intro','继续补充'):t('Add intro','补充定位')
@@ -601,7 +728,7 @@ function applyPitch(next){
  state.pitch=next;state.note=next;state.editingPitch=false;state.checked.fill(false);dirty=true
  const activeRaw=(cn&&data.rawZh)?data.rawZh:data.raw
  const revised=analyze(data.repo,data.entries.map(x=>x.name),activeRaw,cn,next,data.meta)
- state.lines=prior.map((v,i)=>v??revised.titles[i])
+ state.lines=prior.map((v,i)=>v??(next?(i?revised.name:next):revised.crossLang||revised.weak||activeRaw.trim().length<200?revised.name:revised.titles[i]))
  if(sheet.open)sheet.close()
  render();saveSession();returnFocus()
  toast(next?t('Description applied','已采用你的定位'):t('Description removed','已撤回定位'))
@@ -621,9 +748,14 @@ function display(home){
  el.focus({preventScroll:true});reveal(home?$('.landing'):$('.workspace'))
  if(home)input.select()
 }
-$('#back').onclick=()=>display(true)
+$('#back').onclick=()=>{history.replaceState(null,'',location.pathname);display(true)}
 $('#resume').onclick=()=>display(false)
 function load(repo,entries,raw,sample=false,release=null,meta=null,rawZh=''){
+ if(!sample&&restoreSaved(repo,false,false)){
+  error='';put(status,'');pushRecent(repo)
+  toast(t('Restored the draft and its saved sources.','已恢复手稿及原资料快照。'))
+  return
+ }
  data={repo,entries,raw,rawZh:rawZh||'',sample,release,meta,cache:new Map()};dirty=false;error=''
  if(!sample)pushRecent(repo)
  put(status,'');input.removeAttribute('aria-invalid')
@@ -635,37 +767,45 @@ $('#examples').onclick=()=>{
  buttons('#samples',examples.map(s=>analyze(...s).name),i=>{
   $('#examplesheet').close()
   if(!consent())return
+  history.replaceState(null,'',location.pathname)
   input.value='';sample(i)
  })
  pop('#examplesheet')
 }
 function setBusy(v){
- busy=v;input.readOnly=v;$('#examples').disabled=$('#make').disabled=$('#resume').disabled=v
+ busy=v;input.readOnly=v;$('#basic').disabled=v;$('#examples').disabled=$('#make').disabled=$('#resume').disabled=v
  $('form').setAttribute('aria-busy',v)
- put($('#make span'),v?t('Reading…','读取中…'):t('Create kit','生成发布稿'))
+ put($('#make span'),v?t('Reading…','读取中…'):t('Draft with AI','AI 写稿'))
 }
 input.oninput=()=>{error='';put(status,'');input.removeAttribute('aria-invalid')}
+$('#basic').onclick=()=>$('form').onsubmit({preventDefault(){},basic:true})
+$('#toBasic').onclick=()=>{basicOnly(data);render();saveSession()}
 $('form').onsubmit=async e=>{
  e.preventDefault()
  if(busy)return
  try{
   const requested=parseInput(input.value);setBusy(true);error='busy';put(status,message(error,zh));input.removeAttribute('aria-invalid')
-  const {repo,entries,raw,meta}=await importRepo(requested)
-  const [release,rawZh]=await Promise.all([
-   raw.trim().length>=80?latestRelease(repo):null,
-   chineseReadme(repo,entries,raw)
-  ])
+  const basic=e.basic||e.deep
+  const record=await (basic?importRepo:importSnapshot)(requested)
+  if(basic)record.rawZh=await chineseReadme(record.repo,record.entries,record.raw)
+  const {repo,entries,raw,meta,rawZh}=record
+  // AI drafting does not consume release notes.
+  const release=basic&&raw.trim().length>=80?await latestRelease(repo):null
   error='';put(status,'')
   if(!consent())return
   if($('#prefs').open)$('#prefs').close()
   if($('#help').open)$('#help').close()
   load(repo,entries,raw,false,release,meta,rawZh)
+  if(!basic)bindImport(record,data)
   input.value='https://github.com/'+repo
+  if(!e.deep)history.replaceState(null,'','?repo='+encodeURIComponent(repo))
+  if(e.basic&&enhanced(data))$('#toBasic').click()
+  if(!e.basic&&!e.deep)$('#enhance').click()
   if(repo.toLowerCase()!==requested.toLowerCase()){
    toast(t('Using the current GitHub address: ','已切换到仓库当前地址：')+repo)
   }
  }catch(err){
-  error=err.name==='TimeoutError'?'timeout':err.message;put(status,message(error,zh))
+  error=err;put(status,readError(err,t)||message(err.message,zh))
   input.setAttribute('aria-invalid','true');input.focus();reveal(status)
  }finally{setBusy(false)}
 }
@@ -674,25 +814,31 @@ function restoreOrDeepLink(){
  const deepRepo=params.get('repo')
  if(deepRepo){
   input.value=deepRepo
-  $('form').onsubmit({preventDefault(){}})
+  try{if(restoreSaved(parseInput(deepRepo),false))return}catch{}
+  $('form').onsubmit({preventDefault(){},deep:true})
   return
  }
+ try{const last=JSON.parse(session().getItem(sessionKey));restoreSaved(last.repo,true,last.sample)}catch{}
+}
+function restoreSaved(repo,resume,sampleOK=resume){
+ if(!repo)return false
  try{
-  const rawSession=session()?.getItem(sessionKey)
-  if(!rawSession)return
-  const saved=JSON.parse(rawSession)
-  if(!saved?.repo||!Array.isArray(saved.entries)||typeof saved.raw!=='string')return
+  const saved=JSON.parse(session().getItem(draftKey(repo,sampleOK)))
+  if(!sampleOK&&saved?.sample||saved?.repo?.toLowerCase()!==repo.toLowerCase()||!Array.isArray(saved.entries)||typeof saved.raw!=='string')return false
   data={
-   cover:Boolean(saved.cover),repo:saved.repo,entries:saved.entries,raw:saved.raw,rawZh:typeof saved.rawZh==='string'?saved.rawZh:'',sample:Boolean(saved.sample),
+   restored:true,artDirty:!!saved.artDirty,cover:Boolean(saved.cover),repo:saved.repo,entries:saved.entries,raw:saved.raw,rawZh:typeof saved.rawZh==='string'?saved.rawZh:'',sample:Boolean(saved.sample),
    release:saved.release||null,meta:saved.meta||null,cache:new Map(),
    zh:unpackState(saved.zh),en:unpackState(saved.en)
   }
+  restoreAI(data,saved.ai)
   dirty=Boolean(saved.dirty)
   render()
-  display(Boolean(saved.home))
- }catch{}
+  display(resume&&Boolean(saved.home))
+  return true
+ }catch{return false}
 }
 for(const button of all('.baractions button,.links button'))button.disabled=false
+setupEnhancement($,()=>data,t,()=>{render();saveSession()})
 sync();restoreOrDeepLink()
 // A failed face settles too. Rebuild the cached artwork and thumbnails
 // with the same available fonts the browser will use for the download.

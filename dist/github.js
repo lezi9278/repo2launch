@@ -34,26 +34,21 @@ export function parseInput(value){
  if(reservedOwners.has(owner.toLowerCase()))throw Error('url')
  return parse('https://github.com/'+owner+'/'+repoPart)
 }
-const tokenKey='repo2launch.token.v1'
-const session=()=>globalThis.window?.sessionStorage??globalThis.sessionStorage
-export function getToken(){
- try{
-  const v=(session()?.getItem(tokenKey)||'').trim()
-  return /^[\x21-\x7e]{10,256}$/.test(v)?v:''
- }catch{return ''}
-}
+// Retire the optional GitHub token cached by older releases.
+try{globalThis.window?.sessionStorage?.removeItem('repo2launch.token.v1')}catch{}
+let githubToken=''
+export let tokenRevision=0
+export function getToken(){return githubToken}
 export function setToken(value){
  const clean=String(value??'').trim()
- try{
-  const store=session()
-  if(!store)return false
-  if(clean)store.setItem(tokenKey,clean)
-  else store.removeItem(tokenKey)
-  return true
- }catch{return false}
+ if(/^(?:sk-|AIza|AQ\.)/.test(clean)||clean&&!/^[\x21-\x7e]{10,256}$/.test(clean))return false
+ if(clean!==githubToken)tokenRevision++
+ githubToken=clean
+ return true
 }
-const pathPart=p=>p.split('/').every(v=>v&&v!=='.'&&v!=='..'&&!/[\\\0-\x1f\u202a-\u202e\u2066-\u2069]/.test(v))
-const encode=p=>p.split('/').map(encodeURIComponent).join('/')
+globalThis.window?.addEventListener?.('pagehide',()=>{githubToken=''})
+export const pathPart=p=>p.split('/').every(v=>v&&v!=='.'&&v!=='..'&&!/[\\\0-\x1f\u202a-\u202e\u2066-\u2069]/.test(v))
+export const encode=p=>p.split('/').map(encodeURIComponent).join('/')
 export function target(repo,item){
  const root='https://github.com/'+repo+'/'
  const url=item.html_url
@@ -61,7 +56,7 @@ export function target(repo,item){
  return root+(item.type==='dir'?'tree':'blob')+'/HEAD/'+encode(item.path)
 }
 const api='https://api.github.com'
-function extractMeta(data){
+export function extractMeta(data){
  return {
   description:typeof data?.description==='string'?data.description.replace(/[\0-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim().slice(0,350):'',
   topics:Array.isArray(data?.topics)?data.topics.filter(t=>typeof t==='string'&&/^[a-z0-9][a-z0-9-]{0,49}$/i.test(t)).slice(0,12):[],

@@ -11,6 +11,7 @@ const require=createRequire(import.meta.url)
 const {JSDOM}=require('jsdom'),{createCanvas}=require('@napi-rs/canvas')
 const {window:w}=new JSDOM(readFileSync('dist/index.html','utf8'),{pretendToBeVisual:true,url:'https://studio.test/'})
 const q=s=>w.document.querySelector(s),all=s=>[...w.document.querySelectorAll(s)]
+globalThis.history=w.history;globalThis.location=w.location
 globalThis.window=w;globalThis.document=w.document
 globalThis.requestAnimationFrame=w.requestAnimationFrame.bind(w)
 globalThis.cancelAnimationFrame=w.cancelAnimationFrame.bind(w)
@@ -72,7 +73,7 @@ globalThis.fetch=async(url,options)=>{
  return {url,ok:mode===200,status:mode,json}
 }
 await import('../dist/app.js')
-const submit=async url=>{q('form input').value=url;await q('form').onsubmit({preventDefault(){}})}
+const submit=async url=>{q('form input').value=url;await q('form').onsubmit({preventDefault(){},basic:true})}
 async function png(){
  image=null;q('#save').onclick()
  const data=Buffer.from(await image.arrayBuffer())
